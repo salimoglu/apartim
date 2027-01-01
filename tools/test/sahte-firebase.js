@@ -106,21 +106,50 @@
     };
   }
 
-  const auth = {
-    currentUser: tohum.kullanici,
-    setPersistence: async () => {},
-    getRedirectResult: async () => ({ user: null }),
-    onAuthStateChanged(fn) { setTimeout(() => fn(auth.currentUser), 0); return () => {}; },
-    signOut: async () => { auth.currentUser = null; }
-  };
-  const authFn = () => auth;
+  /* tohum.hesaplar: { "ad@users.apartim.app": { sifre, kullanici } } */
+  const hesaplar = tohum.hesaplar || {};
+  function authYap(ilk) {
+    const izleyen = [];
+    const gec = (k) => {
+      auth.currentUser = k;
+      izleyen.forEach((fn) => setTimeout(() => fn(k), 0));
+      return { user: k };
+    };
+    const kisi = (k) => Object.assign({
+      providerData: [{ providerId: "password" }],
+      async updateProfile(p) { Object.assign(this, p); hesaplar[this.email].kullanici.displayName = this.displayName; }
+    }, k);
+    const auth = {
+      currentUser: ilk,
+      setPersistence: async () => {},
+      getRedirectResult: async () => ({ user: null }),
+      onAuthStateChanged(fn) { izleyen.push(fn); setTimeout(() => fn(auth.currentUser), 0); return () => {}; },
+      async signInWithEmailAndPassword(email, sifre) {
+        const h = hesaplar[email];
+        if (!h || h.sifre !== sifre) throw Object.assign(new Error("yanlış"), { code: "auth/invalid-credential" });
+        return gec(kisi(h.kullanici));
+      },
+      async createUserWithEmailAndPassword(email, sifre) {
+        if (hesaplar[email]) throw Object.assign(new Error("var"), { code: "auth/email-already-in-use" });
+        hesaplar[email] = { sifre, kullanici: { uid: "u" + (Object.keys(hesaplar).length + 1), email, displayName: "" } };
+        return gec(kisi(hesaplar[email].kullanici));
+      },
+      signOut: async () => { gec(null); }
+    };
+    return auth;
+  }
+  const anaAuth = authYap(tohum.kullanici);
+  const ekAuth = {};
+  const authFn = (app) => (app?.ad ? (ekAuth[app.ad] = ekAuth[app.ad] || authYap(null)) : anaAuth);
   authFn.Auth = { Persistence: { LOCAL: "local", NONE: "none" } };
   authFn.GoogleAuthProvider = function () {};
   authFn.EmailAuthProvider = { credential: () => ({}) };
   const dbFn = () => ({ ref });
   dbFn.ServerValue = { TIMESTAMP: 1 };
 
-  window.firebase = { initializeApp: () => ({}), app: () => ({ options: {} }), auth: authFn, database: dbFn };
+  window.firebase = {
+    initializeApp: (ayar, ad) => ({ ad, options: {} }),
+    app: (ad) => { if (ad && !ekAuth[ad]) throw new Error("uygulama yok"); return { ad, options: {} }; }, auth: authFn, database: dbFn };
   window.__sunucu = {
     oku,
     yazmalar,

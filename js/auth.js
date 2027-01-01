@@ -9,6 +9,7 @@
 
   const KULLANICI_EMAIL_DOMAIN = "@users.apartim.app";
   const OTURUM_KEY = "apartim-oturum";
+  const SON_KAPI_KEY = "apartim-son-kapi";
 
   const lockScreen = document.getElementById("lock-screen");
   const app = document.getElementById("app");
@@ -109,19 +110,43 @@
     document.querySelector(".lock-auth-toggle")?.classList.toggle("hidden", !goster);
   }
 
+  function sonKapi() {
+    try { return localStorage.getItem(SON_KAPI_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  /** İlk kullanımda kim olduğu sorulur; sonra bu cihazda en son kullanılan giriş açılır */
   function kapiSecimGoster() {
     mod = "giris";
+    const son = sonKapi();
+    if (son === "sahip" || son === "personel") {
+      kapiFormGoster(son, true);
+      return;
+    }
     document.getElementById("lock-kapi-secim")?.classList.remove("hidden");
     document.getElementById("lock-auth-panel")?.classList.add("hidden");
+    document.getElementById("lock-kapi-geri")?.classList.add("hidden");
     hataGoster("");
+  }
+
+  function sifreGoster(acik) {
+    const btn = document.getElementById("lock-sifre-goster");
+    inpSifre.type = acik ? "text" : "password";
+    if (!btn) return;
+    btn.textContent = acik ? "Gizle" : "Göster";
+    btn.setAttribute("aria-pressed", acik ? "true" : "false");
   }
 
   function modGuncelle() {
     const personel = kapi === "personel";
     sahipParcalariGoster(!personel);
+    document.getElementById("lock-rol-sahip")?.classList.toggle("hidden", personel);
+    document.getElementById("lock-rol-calisan")?.classList.toggle("hidden", !personel);
+    const gecis = document.getElementById("lock-kapi-geri");
+    if (gecis) gecis.textContent = personel ? "Çalışan değilim, otel sahibiyim" : "Otel sahibi değilim, çalışanım";
+    sifreGoster(false);
     if (personel) {
-      baslik.textContent = "Personel girişi";
-      aciklama.textContent = "Otel sahibinin verdiği kullanıcı adı ve şifre ile girin.";
+      baslik.textContent = "Çalışan girişi";
+      aciklama.textContent = "Otel sahibinin size verdiği bilgilerle girin.";
       btnGiris.classList.remove("hidden");
       btnKayit.classList.add("hidden");
       inpSifre.autocomplete = "current-password";
@@ -130,7 +155,7 @@
     }
     if (mod === "kayit") {
       baslik.textContent = "Kayıt ol";
-      aciklama.textContent = "Kullanıcı adı ve şifre ile otel sahibi hesabı oluşturun. İlk girişte oteliniz açılır.";
+      aciklama.textContent = "Otel sahibi hesabı açın. Şifre en az 6 karakter olmalı.";
       btnGiris.classList.add("hidden");
       btnKayit.classList.remove("hidden");
       toggleKayit.classList.add("hidden");
@@ -138,7 +163,7 @@
       inpSifre.autocomplete = "new-password";
     } else {
       baslik.textContent = "Otel sahibi girişi";
-      aciklama.textContent = "Google ile veya kullanıcı adı ve şifre ile girin. İlk girişte oteliniz açılır.";
+      aciklama.textContent = "Google ile veya kullanıcı adınızla girin.";
       btnGiris.classList.remove("hidden");
       btnKayit.classList.add("hidden");
       toggleKayit.classList.remove("hidden");
@@ -148,13 +173,15 @@
     hataGoster("");
   }
 
-  function kapiFormGoster(deger) {
+  function kapiFormGoster(deger, odaksiz) {
     kapiKaydet(deger);
+    try { localStorage.setItem(SON_KAPI_KEY, deger); } catch (e) { /* yoksay */ }
+    document.getElementById("lock-kapi-geri")?.classList.remove("hidden");
     if (deger === "personel") mod = "giris";
     document.getElementById("lock-kapi-secim")?.classList.add("hidden");
     document.getElementById("lock-auth-panel")?.classList.remove("hidden");
     modGuncelle();
-    inpKullaniciAdi?.focus();
+    if (!odaksiz) inpKullaniciAdi?.focus();
   }
 
   toggleKayit?.addEventListener("click", () => { mod = "kayit"; modGuncelle(); });
@@ -257,9 +284,11 @@
     document.getElementById("lock-kapi-sahip")?.addEventListener("click", () => kapiFormGoster("sahip"));
     document.getElementById("lock-kapi-personel")?.addEventListener("click", () => kapiFormGoster("personel"));
     document.getElementById("lock-kapi-geri")?.addEventListener("click", () => {
-      kapiTemizle();
-      mod = "giris";
-      kapiSecimGoster();
+      kapiFormGoster(kapi === "personel" ? "sahip" : "personel");
+    });
+    document.getElementById("lock-sifre-goster")?.addEventListener("click", () => {
+      sifreGoster(inpSifre.type === "password");
+      inpSifre.focus();
     });
 
     btnGiris.addEventListener("click", async () => {
@@ -327,11 +356,10 @@
     btnKayit.classList.add("hidden");
     toggleKayit.classList.add("hidden");
     toggleGiris.classList.add("hidden");
-    inpKullaniciAdi?.classList.add("hidden");
-    inpSifre.classList.add("hidden");
+    document.querySelector(".lock-auth-fields")?.classList.add("hidden");
     document.getElementById("lock-kapi-secim")?.classList.add("hidden");
     document.getElementById("lock-auth-panel")?.classList.remove("hidden");
-    document.getElementById("lock-kapi-geri")?.closest(".lock-auth-toggle")?.classList.add("hidden");
+    document.querySelector(".lock-rol > span")?.classList.add("hidden");
     document.querySelector(".lock-auth-veya")?.classList.add("hidden");
 
     let yerelOturumVar = false;

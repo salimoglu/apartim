@@ -1123,6 +1123,7 @@
       const not = String(k.not || "").trim();
       const orta =
         esc(odenenYontemAd(k.yontem)) +
+        (k.giren ? ' <span class="tahsilat-gecmis-not">· ' + esc(k.giren) + "</span>" : "") +
         (not ? ' <span class="tahsilat-gecmis-not">· ' + esc(not) + "</span>" : "");
       return (
         '<button type="button" class="tahsilat-gecmis-satir' + aktif +

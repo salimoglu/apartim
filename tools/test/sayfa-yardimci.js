@@ -11,6 +11,8 @@ async function uygulamaHazir() {
   if (!window.APARTIM.firebaseAktif) {
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Yerel olarak başla")?.click();
   }
+  /* Bulutta oturum yoksa test giriş ekranından başlar */
+  if (window.__tohum && !window.__tohum.kullanici) { await bekle(300); return; }
   await kosul(() => db.durum.yuklendi, "veri yüklenmesi");
   await bekle(300);
 }
@@ -24,6 +26,17 @@ function ekle(alanlar) {
     kaynakId: db.musteriKaynaklariListele()[0].id, misafirAdi: "Test",
     gunlukUcret: 1000, paraBirimi: "TL", giris: "2027-07-05", cikis: "2027-07-08"
   }, alanlar));
+}
+/* Çalışan ekranında yazısı verilen düğmeye bas / alanı doldur */
+function bas(metin) {
+  const b = [...$("calisan").querySelectorAll("button")].find((x) => !x.disabled && x.textContent.includes(metin));
+  if (!b) throw new Error("Düğme yok: " + metin + " | " + $("calisan").innerText.slice(0, 300));
+  b.click();
+}
+function alanYaz(ad, deger) {
+  const i = $("calisan").querySelector('[data-alan="' + ad + '"]');
+  i.value = deger;
+  i.dispatchEvent(new Event(i.type === "date" ? "change" : "input", { bubbles: true }));
 }
 function kayit(id) { return JSON.parse(JSON.stringify(db.durum.rezervasyonlar[id])); }
 async function formKaydet() {

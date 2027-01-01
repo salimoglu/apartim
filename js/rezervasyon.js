@@ -935,7 +935,8 @@
       mevcutDaireId = rez.daireId;
       const daire = window.APARTIM.db.daireGetir(rez.daireId);
       const e = ay();
-      if (e.title) e.title.textContent = "Rezervasyon — " + (daire ? daire.ad : "");
+      if (e.title) e.title.textContent = "Rezervasyon — " + (daire ? daire.ad : "") +
+        (rez.giren ? " · " + rez.giren + " girdi" : "");
       kaynakSelectDoldur(rez.kaynakId || null);
       alanYaz(e.misafir, rez.misafirAdi || "");
       alanYaz(e.telefon, rez.telefon || "");

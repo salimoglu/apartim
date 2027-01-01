@@ -101,7 +101,17 @@
     return !!yap[anahtar];
   }
 
+  /** Yalnızca rezervasyon / ödeme giren çalışan: sahibin sekmeleri yerine sade ekranı görür */
+  function kayitciSecimi(g) {
+    return !!g && !g.odalar && !g.rapor && !g.kasa && !!(g.rezervasyonlar || g.tahsilat);
+  }
+
+  function kayitci() {
+    return model === "otel" && !sahip && kayitciSecimi(gore);
+  }
+
   function sekmeAcikMi(tab) {
+    if (kayitci()) return false;
     const anahtar = SEKME_ANAHTAR[tab];
     if (!anahtar) return false;
     return gorebilir(anahtar);
@@ -123,6 +133,7 @@
     const kok = document.documentElement;
     kok.classList.toggle("yetki-otel", model === "otel");
     kok.classList.toggle("yetki-sahip", model === "otel" && sahip);
+    kok.classList.toggle("yetki-kayitci", kayitci());
     kok.classList.toggle("yetki-bekleniyor", model === "bekliyor");
     GOREBILIR.forEach((t) => {
       kok.classList.toggle("yetki-gore-" + t.id, gorebilir(t.id));
@@ -141,6 +152,11 @@
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.classList.toggle("hidden", !sekmeAcikMi(btn.dataset.tab));
     });
+    if (kayitci()) {
+      /* Gizli sekmede sahibin tablosu çizilip sayfada durmasın */
+      document.querySelectorAll(".tab-btn.active, .tab-panel.active").forEach((n) => n.classList.remove("active"));
+      document.getElementById("rez-ozet-tablo")?.replaceChildren();
+    }
     const ayar = [
       ["ayar-kaynaklar", () => yazabilir("kaynaklar")],
       ["ayar-daireler", () => yazabilir("odaDuzenle")],
@@ -232,6 +248,8 @@
     sahipMi,
     gorebilir,
     yazabilir,
+    kayitci,
+    kayitciSecimi,
     sekmeAcikMi,
     ilkSekme,
     ozet,

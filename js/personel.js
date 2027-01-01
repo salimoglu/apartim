@@ -35,6 +35,7 @@
   let kaydediyor = false;
   let zorlaCiz = false;
   const sifreSor = {};
+  let sonEklenen = null;
 
   function toast(msg, tur) {
     window.APARTIM.toast?.(msg, tur || "bilgi");
@@ -57,6 +58,7 @@
     duranlar = {};
     panelUid = "";
     panelTur = "";
+    sonEklenen = null;
   }
 
   function bagla(yeniOtelId) {
@@ -97,12 +99,15 @@
 
   function ac() {
     if (!sahipMi()) return;
+    /* otel-hazir bu dosya yüklenmeden geldiyse burada bağlan */
+    bagla(window.APARTIM.db?.otelId?.());
     modal()?.classList.remove("hidden");
     window.APARTIM.app?.modalAcikGuncelle?.();
     ciz();
   }
 
   function kapat() {
+    sonEklenen = null;
     modal()?.classList.add("hidden");
     window.APARTIM.app?.modalAcikGuncelle?.();
   }
@@ -130,7 +135,7 @@
   function dbHata(err, yedek) {
     const ham = String((err && (err.message || err.code)) || "");
     if (/PERMISSION_DENIED|permission_denied/i.test(ham)) {
-      return "Kayıt sunucuda reddedildi. Personel ayrımı henüz açık olmayabilir.";
+      return "Kayıt sunucuda reddedildi. Çalışan ayrımı henüz açık olmayabilir.";
     }
     return (err && err.message) || yedek;
   }
@@ -189,7 +194,7 @@
     if (sifre.length < 6) { toast("Şifre en az 6 karakter olmalı.", "hata"); return; }
     const bayrak = modulleriOku(form);
     if (!Object.keys(bayrak.gorebilir).some((k) => bayrak.gorebilir[k])) {
-      toast("En az bir modül seçin.", "hata");
+      toast("En az bir bölüm seçin.", "hata");
       return;
     }
     ekleniyor = true;
@@ -217,14 +222,15 @@
       form.querySelector("[data-alan=sifre]").value = "";
       ekleAcik = false;
       yenile = true;
+      sonEklenen = { ad: ad.gorunen, sifre: sifre };
       try {
         await window.APARTIM.fbDb.ref("apartim/oteller/" + otelId + "/giris/" + uid).set({ sifre: sifre });
-        toast(ad.gorunen + " eklendi. Şifreyi personele iletin.", "basari");
+        toast(ad.gorunen + " eklendi", "basari");
       } catch (e) {
-        toast(ad.gorunen + " eklendi. Şifreyi not edin; sunucu saklayamadı. Sonra değiştirmek için mevcut şifreyi bir kez yazın.", "uyari");
+        toast(ad.gorunen + " eklendi. Sunucu şifreyi saklayamadı. Sonra değiştirmek için mevcut şifreyi bir kez yazın.", "uyari");
       }
     } catch (err) {
-      const metin = err && err.code ? adArac.hata(err) : dbHata(err, "Personel eklenemedi");
+      const metin = err && err.code ? adArac.hata(err) : dbHata(err, "Çalışan eklenemedi");
       if (uid) toast("Hesap açıldı ama otele bağlanamadı: " + metin, "hata");
       else toast(metin, "hata");
     } finally {
@@ -250,46 +256,107 @@
     });
   }
 
+  /* Kayıt çalışanı: yalnızca rezervasyon ve ödeme girer, sade ekranı görür */
+  const KAYIT_SECIMI = { rezervasyonlar: true, tahsilat: true };
+
+  /** Çalışan türü; "seçilen bölümler" türünde bölüm düğmeleri de çıkar */
+  function turEkle(hedef, gore, onDegis) {
+    const kayit = window.APARTIM.yetki.kayitciSecimi(gore);
+    const turler = el("div", "personel-turler");
+    const tur = (secili, ad, aciklama, yeni) => {
+      const b = el("button", "personel-tur");
+      b.type = "button";
+      b.setAttribute("aria-pressed", secili ? "true" : "false");
+      b.appendChild(el("strong", "", ad));
+      b.appendChild(el("span", "", aciklama));
+      b.addEventListener("click", () => { if (!secili) onDegis(yeni); });
+      turler.appendChild(b);
+    };
+    tur(kayit, "Kayıt çalışanı", "Rezervasyon girer, ödeme alır. Takvimi, raporu ve kasayı görmez.",
+      Object.assign({}, KAYIT_SECIMI));
+    tur(!kayit, "Seçtiğim bölümler", "Sizin ekranınızdan izin verdiğiniz bölümleri görür.",
+      Object.assign({}, KAYIT_SECIMI, { odalar: true }));
+    hedef.appendChild(turler);
+    const cipler = el("div", "personel-cipler" + (kayit ? " hidden" : ""));
+    cipEkle(cipler, gore, (b, id) => onDegis(Object.assign({}, gore, { [id]: !(gore && gore[id]) })));
+    hedef.appendChild(cipler);
+  }
+
+  function girisBilgisi(govde) {
+    if (!sonEklenen) return;
+    const kutu = el("div", "personel-kart personel-bilgi");
+    kutu.appendChild(el("strong", "", sonEklenen.ad + " artık giriş yapabilir. Bu bilgileri kendisine iletin:"));
+    const dl = el("dl");
+    [["Giriş", "Çalışan"], ["Kullanıcı adı", sonEklenen.ad], ["Şifre", sonEklenen.sifre]].forEach((c) => {
+      dl.appendChild(el("dt", "", c[0]));
+      dl.appendChild(el("dd", "", c[1]));
+    });
+    kutu.appendChild(dl);
+    const metin = "Apartım girişiniz\n" + location.origin + location.pathname +
+      "\nÇalışan'ı seçin\nKullanıcı adı: " + sonEklenen.ad + "\nŞifre: " + sonEklenen.sifre;
+    const alt = el("div", "personel-bilgi-alt");
+    const dugme = (ad, sinif, fn) => {
+      const b = el("button", sinif, ad);
+      b.type = "button";
+      b.addEventListener("click", fn);
+      alt.appendChild(b);
+    };
+    if (navigator.share) {
+      dugme("Gönder", "btn-primary", () => navigator.share({ text: metin }).catch(() => {}));
+    }
+    dugme("Kopyala", navigator.share ? "btn-secondary" : "btn-primary", async () => {
+      try {
+        await navigator.clipboard.writeText(metin);
+        toast("Kopyalandı", "basari");
+      } catch (e) {
+        toast("Kopyalanamadı; bilgileri elle yazın", "uyari");
+      }
+    });
+    kutu.appendChild(alt);
+    govde.appendChild(kutu);
+  }
+
   function ekleFormu(govde) {
-    const acBtn = el("button", "btn-primary personel-ekle-btn", ekleAcik ? "Vazgeç" : "Personel ekle");
+    const acBtn = el("button", (ekleAcik ? "btn-secondary" : "btn-primary") + " personel-ekle-btn", ekleAcik ? "Vazgeç" : "Çalışan ekle");
     acBtn.type = "button";
     acBtn.addEventListener("click", () => {
       ekleAcik = !ekleAcik;
+      sonEklenen = null;
       zorlaCiz = true;
       ciz();
     });
     govde.appendChild(acBtn);
     if (!ekleAcik) return;
     const kutu = el("div", "personel-kart personel-blok");
-    kutu.appendChild(el(
-      "p",
-      "modal-aciklama",
-      "Kullanıcı adı ve şifreyi siz belirlersiniz. Personel yalnızca Personel kapısından girer."
-    ));
     const ad = document.createElement("input");
     ad.type = "text";
     ad.className = "field-input";
-    ad.placeholder = "Kullanıcı adı";
+    ad.placeholder = "örn. ayse";
     ad.autocomplete = "off";
     ad.autocapitalize = "off";
     ad.spellcheck = false;
     ad.dataset.alan = "ad";
     const sifre = document.createElement("input");
-    sifre.type = "password";
+    sifre.type = "text";
     sifre.className = "field-input";
-    sifre.placeholder = "Şifre (en az 6 karakter)";
+    sifre.placeholder = "En az 6 karakter";
     sifre.autocomplete = "new-password";
     sifre.dataset.alan = "sifre";
-    kutu.appendChild(ad);
-    kutu.appendChild(sifre);
-    const kutular = el("div", "personel-cipler");
-    cipEkle(kutular, { rezervasyonlar: true, tahsilat: true, odalar: true }, (b) => {
-      const acik = b.getAttribute("aria-pressed") !== "true";
-      b.setAttribute("aria-pressed", acik ? "true" : "false");
-      b.classList.toggle("personel-cip-acik", acik);
-    });
-    kutu.appendChild(kutular);
-    const ekle = el("button", "btn-primary", "Ekle");
+    const etiketli = (metin, inp) => {
+      const l = el("label", "", metin);
+      l.appendChild(inp);
+      kutu.appendChild(l);
+    };
+    etiketli("Kullanıcı adı", ad);
+    etiketli("Şifre", sifre);
+    const secim = el("div", "personel-blok");
+    const secimCiz = (gore) => {
+      secim.replaceChildren();
+      turEkle(secim, gore, secimCiz);
+    };
+    secimCiz(Object.assign({}, KAYIT_SECIMI));
+    kutu.appendChild(secim);
+    const ekle = el("button", "btn-primary", "Çalışanı ekle");
     ekle.type = "button";
     ekle.dataset.alan = "ekle";
     ekle.addEventListener("click", () => personelOlustur(kutu));
@@ -347,7 +414,7 @@
       return String(a.uye.ad || "").localeCompare(String(b.uye.ad || ""), "tr");
     });
     if (!satirlar.length) {
-      govde.appendChild(el("p", "modal-aciklama", "Henüz personel yok."));
+      govde.appendChild(el("p", "modal-aciklama", "Henüz çalışan yok."));
       return;
     }
     satirlar.forEach((satir) => liste.appendChild(kart(satir)));
@@ -361,13 +428,16 @@
     const kutu = el("div", "personel-kart" + (satir.durdu ? " personel-kart-durdu" : ""));
     const ust = el("div", "personel-kart-ust");
     const kim = el("div", "personel-kim");
-    kim.appendChild(el("div", "personel-kart-ad", uye.ad || uye.kullaniciAdi || "Personel"));
+    const gorunenAd = uye.ad || uye.kullaniciAdi || "Çalışan";
+    ust.appendChild(el("span", "personel-bas" + (sahip ? " personel-bas-sahip" : ""),
+      gorunenAd.charAt(0).toLocaleUpperCase("tr-TR")));
+    kim.appendChild(el("div", "personel-kart-ad", gorunenAd));
     if (uye.kullaniciAdi) kim.appendChild(el("div", "personel-kart-kullanici", "@" + uye.kullaniciAdi));
     ust.appendChild(kim);
     ust.appendChild(el(
       "span",
       "personel-rozet" + (sahip ? " personel-rozet-sahip" : ""),
-      sahip ? "Otel sahibi" : "Personel"
+      sahip ? "Otel sahibi" : satir.durdu ? "Girişi kapalı" : "Çalışan"
     ));
     if (!sahip) {
       const islem = el("div", "personel-islemler");
@@ -383,12 +453,9 @@
     }
     kutu.appendChild(ust);
     if (!sahip) {
-      const cipler = el("div", "personel-cipler");
-      cipEkle(cipler, uye.gorebilir, (b, modulId) => {
-        if (satir.durdu) return;
-        modulCevir(uid, modulId, b);
+      turEkle(kutu, uye.gorebilir || {}, (gore) => {
+        if (!satir.durdu) modulKaydet(uid, gore);
       });
-      kutu.appendChild(cipler);
     }
     if (!sahip && panelUid === uid && panelTur) kutu.appendChild(panel(uid, uye));
     return kutu;
@@ -423,28 +490,23 @@
     return kutu;
   }
 
-  async function modulCevir(uid, modulId, btn) {
-    if (!sahipMi() || !otelId) return;
+  async function modulKaydet(uid, secim) {
     const bulunan = kaynak(uid);
-    if (!bulunan || bulunan.durdu) return;
-    const once = btn.getAttribute("aria-pressed") === "true";
-    const secim = {};
-    window.APARTIM.yetki.GOREBILIR.forEach((t) => {
-      secim[t.id] = !!(bulunan.uye.gorebilir && bulunan.uye.gorebilir[t.id]);
-    });
-    secim[modulId] = !once;
-    btn.setAttribute("aria-pressed", secim[modulId] ? "true" : "false");
-    btn.classList.toggle("personel-cip-acik", !!secim[modulId]);
+    if (!sahipMi() || !otelId || !bulunan || bulunan.durdu) return;
     const bayrak = window.APARTIM.yetki.modullerdenYap(secim);
+    if (!Object.values(bayrak.gorebilir).some(Boolean)) {
+      toast("En az bir bölüm açık kalmalı. Girişi kapatmak için durdur düğmesini kullanın.", "uyari");
+      return;
+    }
     try {
       await window.APARTIM.fbDb.ref("apartim/oteller/" + otelId + "/uyeler/" + uid).update({
         gorebilir: bayrak.gorebilir,
         yapabilir: bayrak.yapabilir
       });
     } catch (err) {
-      btn.setAttribute("aria-pressed", once ? "true" : "false");
-      btn.classList.toggle("personel-cip-acik", once);
-      toast(dbHata(err, "Modül kaydedilemedi"), "hata");
+      toast(dbHata(err, "Yetki kaydedilemedi"), "hata");
+      zorlaCiz = true;
+      ciz();
     }
   }
 
@@ -452,7 +514,7 @@
     if (!sahipMi() || !otelId) return;
     const uye = uyeler[uid];
     if (!uye || uye.rol !== "personel") return;
-    const ad = uye.ad || uye.kullaniciAdi || "Bu personel";
+    const ad = uye.ad || uye.kullaniciAdi || "Bu çalışan";
     if (!window.confirm(ad + " durdurulsun mu? Girişi kapanır.")) return;
     if (panelUid === uid) {
       panelUid = "";
@@ -473,7 +535,7 @@
     if (!sahipMi() || !otelId) return;
     const uye = duranlar[uid];
     if (!uye) return;
-    const ad = uye.ad || uye.kullaniciAdi || "Bu personel";
+    const ad = uye.ad || uye.kullaniciAdi || "Bu çalışan";
     if (!window.confirm(ad + " yeniden girsin mi?")) return;
     try {
       await window.APARTIM.fbDb.ref("apartim/oteller/" + otelId + "/uyeler/" + uid).set(uyeKaydi(uye));
@@ -521,7 +583,7 @@
     const adDegisti = !eski.ok || eski.anahtar !== ad.anahtar;
     const sifreDegisti = yeni.length > 0;
     if (!eski.ok) {
-      toast("Bu personelin kayıtlı kullanıcı adı okunamadı.", "hata");
+      toast("Bu çalışanın kayıtlı kullanıcı adı okunamadı.", "hata");
       return;
     }
     if (sifreDegisti) {
@@ -610,9 +672,10 @@
     zorlaCiz = false;
     govde.replaceChildren();
     if (!sahipMi()) {
-      govde.appendChild(el("p", "modal-aciklama", "Personeli yalnızca otel sahibi yönetir."));
+      govde.appendChild(el("p", "modal-aciklama", "Çalışanları yalnızca otel sahibi yönetir."));
       return;
     }
+    girisBilgisi(govde);
     ekleFormu(govde);
     kartlar(govde);
   }

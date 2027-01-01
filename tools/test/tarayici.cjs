@@ -148,7 +148,7 @@ async function tarayiciAc() {
     try { fs.rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) {}
   }
 
-  return { calistir, kapat };
+  return { calistir, kapat, komut };
 }
 
 module.exports = { tarayiciAc };

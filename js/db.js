@@ -427,6 +427,29 @@
     return "p_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
   }
 
+  /** Kaydı kimin girdiği; yerel ve eski modelde yazılmaz */
+  function girenBilgi() {
+    const k = window.APARTIM.kullanici;
+    if (window.APARTIM.yetki?.model?.() !== "otel" || !k?.uid) return {};
+    return { girenUid: k.uid, giren: String(k.ad || k.kullaniciAdi || "").trim().slice(0, 80) };
+  }
+
+  function girenKopyala(kaynak, hedef) {
+    if (kaynak.girenUid) {
+      hedef.girenUid = String(kaynak.girenUid);
+      hedef.giren = String(kaynak.giren || "");
+    }
+    if (Number(kaynak.zaman) > 0) hedef.zaman = Number(kaynak.zaman);
+    return hedef;
+  }
+
+  /** Yeni tahsilat: kimlik, zaman ve giren kişiyle */
+  function odemeKaydiYap(deger) {
+    const kayit = odenenGunKaydiNorm(deger);
+    if (!kayit) return null;
+    return Object.assign(kayit, { id: odemeIdUret(), zaman: Date.now() }, girenBilgi());
+  }
+
   function odenenGunKaydiNorm(deger) {
     if (deger == null || deger === "") return null;
     if (Array.isArray(deger)) return null;
@@ -460,7 +483,7 @@
         if (kurUsd) out.kurUsd = kurUsd;
         if (not) out.not = not;
         if (id) out.id = id;
-        return out;
+        return girenKopyala(deger, out);
       }
       const tutar = Number(deger.tutar);
       if (!Number.isFinite(tutar) || tutar < 0) return null;
@@ -469,7 +492,7 @@
       if (Number(deger.kurUsd) > 0) out.kurUsd = Number(deger.kurUsd);
       if (not) out.not = not;
       if (id) out.id = id;
-      return out;
+      return girenKopyala(deger, out);
     }
     return null;
   }
@@ -811,6 +834,8 @@
     const odenenGunleri = Object.assign({}, mevcut.odenenGunleri || {});
     const odemeId = ekstra && ekstra.odemeId ? String(ekstra.odemeId) : "";
 
+    const onceki = odemeId ? rezervasyonOdenenKayitGetir(mevcut, odemeId) : null;
+
     /* Aynı id başka günde varsa önce oradan çıkar (tarih taşıma / silme) */
     if (odemeId) {
       Object.keys(odenenGunleri).forEach((t) => {
@@ -828,8 +853,10 @@
     } else {
       const kayit = odenenGunKaydiNorm(deger);
       if (kayit && odenenKayitDoluMu(kayit)) {
-        kayit.id = odemeId || odemeIdUret();
-        liste.push(kayit);
+        /* Düzeltmede kaydı ilk giren kişi korunur */
+        liste.push(onceki
+          ? girenKopyala(onceki, Object.assign(kayit, { id: odemeId }))
+          : odemeKaydiYap(deger));
       }
     }
 
@@ -1409,7 +1436,7 @@
         durum.rezervasyonlar = {};
         durum.kasaHarcama = {};
         window.APARTIM.yetki?.uygula?.(null, "otel");
-        window.APARTIM.yetki?.kapiGoster?.("red", "Girişiniz durduruldu. Otel sahibi Personeller ekranından açınca yeniden girebilirsiniz.");
+        window.APARTIM.yetki?.kapiGoster?.("red", "Girişiniz durduruldu. Otel sahibi Çalışanlar ekranından açınca yeniden girebilirsiniz.");
         return;
       }
       const once = window.APARTIM.yetki?.ozet?.() || "";
@@ -1432,7 +1459,7 @@
     const uye = uyeSnap.val();
     if (!uye || (uye.rol !== "sahip" && uye.rol !== "personel")) {
       window.APARTIM.yetki?.uygula?.(null, "otel");
-      window.APARTIM.yetki?.kapiGoster?.("red", "Girişiniz durduruldu. Otel sahibi Personeller ekranından açınca yeniden girebilirsiniz.");
+      window.APARTIM.yetki?.kapiGoster?.("red", "Girişiniz durduruldu. Otel sahibi Çalışanlar ekranından açınca yeniden girebilirsiniz.");
       return;
     }
     otelIdAktif = otelId;
@@ -1478,7 +1505,7 @@
         window.APARTIM.yetki?.uygula?.(null, "otel");
         window.APARTIM.yetki?.kapiGoster?.(
           "red",
-          "Bu kullanıcı adı bir personele ait değil. Otel sahibinin Personeller ekranından verdiği kullanıcı adı ve şifre ile Personel kapısından girin."
+          "Bu hesap bir çalışana ait değil. Otel sahibinin size verdiği kullanıcı adı ve şifreyle Çalışan girişinden girin."
         );
         return;
       }
@@ -1513,7 +1540,7 @@
         if (nesil !== hazirNesil) return;
         if (!fbRef) pencereEskiKullanici(kullanici);
         if (izinReddi(err)) {
-          window.APARTIM.toast?.("Personel ayrımı sunucuda henüz açık değil.", "uyari");
+          window.APARTIM.toast?.("Çalışan ayrımı sunucuda henüz açık değil.", "uyari");
           return;
         }
         window.APARTIM.toast?.("Otel verisi açılamadı", "hata");
@@ -2301,7 +2328,7 @@
       id,
       kaynakAd: musteriKaynagiAd(rez.kaynakId),
       olusturulma: Date.now()
-    }));
+    }, girenBilgi()));
     durum.rezervasyonlar[id] = tam;
     return kaydet("rezervasyonlar/" + id, tam).then(() => tam);
   }
@@ -2563,6 +2590,7 @@
     rezervasyonOdenenListe,
     rezervasyonOdenenKayitGetir,
     rezervasyonOdenenHucreKaydet,
+    odemeKaydiYap,
     rezervasyonOdemeDonemToplam,
     odemeYontemNorm,
     get ODEME_YONTEMLERI() { return odemeYontemleriNesne(); },
@@ -2592,6 +2620,7 @@
     dairedeCakisanRez,
     daireDurumuBugun,
     oturumuKapat,
+    otelId: () => otelIdAktif,
     kasaHarcamaListele,
     kasaHarcamaEkle,
     kasaHarcamaGuncelle,

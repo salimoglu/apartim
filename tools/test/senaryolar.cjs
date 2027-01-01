@@ -11,6 +11,10 @@ const YAP = ["rezervasyonYaz", "tahsilatYaz", "odaDuzenle", "kasaYaz", "kaynakla
 function bulut(kullanici, ek) {
   return {
     kullanici,
+    hesaplar: {
+      "sahip@users.apartim.app": { sifre: "sahip123", kullanici: { uid: "s1", email: "sahip@users.apartim.app", displayName: "Sahip" } },
+      "ayse@users.apartim.app": { sifre: "ayse1234", kullanici: { uid: "p1", email: "ayse@users.apartim.app", displayName: "Ayşe" } }
+    },
     veri: {
       apartim: {
         uyelik: { s1: "s1", p1: "s1" },
@@ -307,6 +311,127 @@ module.exports = [
         ["Durdurulunca", [durdu, kilit], [0, true]],
         ["Açılınca", [Object.keys(db.durum.rezervasyonlar), document.body.innerText.includes("Girişiniz durduruldu")], [["r1"], false]],
         ["Kontrol personelde gizli", $("ayar-kontrol").classList.contains("hidden"), true]
+      ];
+    }
+  },
+  {
+    ad: "Çalışan: giriş yapar, yalnızca kendi ekranını görür, rezervasyon ve ödeme girer",
+    tohum: bulut(null),
+    async fn() {
+      const s = window.__sunucu;
+      const rezler = () => s.oku("apartim/oteller/s1/rezervasyonlar");
+      const ikonlar = [...document.querySelectorAll("#lock-kapi-secim .lock-rol-ikon")].map((x) => x.offsetWidth > 0);
+      $("lock-kapi-personel").click();
+      yaz("lock-kullanici-adi", "Ayşe");
+      yaz("lock-sifre", "yanlis99");
+      $("lock-btn-giris").click();
+      await kosul(() => $("fb-auth-error").textContent, "hatalı şifre uyarısı");
+      yaz("lock-sifre", "ayse1234");
+      $("lock-btn-giris").click();
+      await kosul(() => $("calisan").textContent.includes("Merhaba Ayşe"), "çalışan ekranı");
+      await bekle(300);
+      const gorunen = [".tab-nav", ".content", ".gorunum-yil-wrap", "#ayar-robust", "#ayar-personel", "#ayar-doviz"]
+        .filter((x) => document.querySelector(x).offsetParent !== null);
+      const sizan = document.querySelector(".content").textContent.includes("Ali");
+      const anaMetin = $("calisan").innerText;
+
+      bas("Rezervasyon gir");
+      alanYaz("giris", "2027-07-02");
+      alanYaz("cikis", "2027-07-05");
+      const doluOda = [...$("calisan").querySelectorAll("button:disabled")].map((b) => b.textContent);
+      bas("2. Oda");
+      alanYaz("ad", "Zeynep Ak");
+      bas("Kaydet");
+      await bekle(50);
+      const eksik = document.querySelector(".cls-hata").textContent;
+      bas("Benim Kapım");
+      alanYaz("ucret", "1.250,50");
+      bas("Evet, aldım");
+      alanYaz("odeme", "500");
+      const toplam = document.querySelector(".cls-toplam").textContent;
+      /* Form ekrandan uzun: sonuna kadar kaydırılabilmeli */
+      const ek = $("calisan");
+      ek.scrollTop = 99999;
+      const tutar = ek.querySelector("[data-alan=odeme]").getBoundingClientRect();
+      const kayar = [ek.scrollHeight > ek.clientHeight, ek.scrollTop > 0, tutar.top > 0 && tutar.bottom < innerHeight];
+      bas("Kaydet");
+      document.querySelector("[data-alan=kaydet]")?.click();
+      await kosul(() => $("calisan").textContent.includes("Rezervasyon kaydedildi"), "rezervasyon kaydı");
+      const yeni = Object.values(rezler()).filter((r) => r.misafirAdi === "Zeynep Ak");
+      const r = yeni[0];
+      const ilk = r.odenenGunleri["2027-01-15"][0];
+
+      bas("Ana ekrana dön");
+      const bugun = document.querySelectorAll("#calisan .cls-liste li").length;
+      bas("Ödeme al");
+      const arama = document.querySelector(".cls-ara");
+      arama.value = "zeyn";
+      arama.dispatchEvent(new Event("input"));
+      const bulunan = document.querySelectorAll("#cls-odeme-liste li").length;
+      bas("Zeynep");
+      bas("Tamamını aldım");
+      bas("Ödemeyi kaydet");
+      await kosul(() => $("calisan").textContent.includes("Kalmadı"), "ödeme kaydı");
+      const odemeler = rezler()[r.id].odenenGunleri["2027-01-15"];
+      bas("geri al");
+      await kosul(() => rezler()[r.id].odenenGunleri["2027-01-15"].length === 1, "geri alma");
+      return [
+        ["Giriş simgeleri görünür", ikonlar, [true, true]],
+        ["Form kayar", kayar, [true, true, true]],
+        ["Sahibin ekranı gizli", [gorunen, sizan, anaMetin.includes("Ali")], [[], false, false]],
+        ["Dolu oda seçilemez", doluOda, ["1. OdaDolu"]],
+        ["Eksik uyarısı", eksik, "Misafirin nereden geldiğini seçin."],
+        ["Toplam", toplam, "3 gece3.751,50 ₺"],
+        ["Kayıt bir kez ve tam", [yeni.length, r.daireId, r.gunlukUcret, r.giren, r.girenUid, r.kaynakId], [1, "oda-2", 1250.5, "Ayşe", "p1", "kapi"]],
+        ["Alınan ödeme", [ilk.tutarTl, ilk.giren, !!ilk.zaman, ilk.id.startsWith("p_leg")], [500, "Ayşe", true, false]],
+        ["Bugün girilenler", bugun, 2],
+        ["Arama", bulunan, 1],
+        ["Tamamı", odemeler.map((o) => o.tutarTl), [500, 3251.5]]
+      ];
+    }
+  },
+  {
+    ad: "Sahip: çalışan ekler, türünü değiştirir, kimin girdiğini görür",
+    tohum: bulut(SAHIP),
+    async fn() {
+      const s = window.__sunucu;
+      const uyeler = () => s.oku("apartim/oteller/s1/uyeler");
+      const dugme = (metin, kapsam) => [...(kapsam || $("personel-govde")).querySelectorAll("button")]
+        .find((b) => b.textContent.includes(metin));
+      const tamEkran = [getComputedStyle($("calisan")).display, document.querySelector(".tab-nav").offsetParent !== null];
+      $("ayar-personel").click();
+      dugme("Çalışan ekle").click();
+      const g = $("personel-govde");
+      g.querySelector("[data-alan=ad]").value = "Mehmet";
+      g.querySelector("[data-alan=sifre]").value = "mehmet12";
+      dugme("Çalışanı ekle").click();
+      await kosul(() => g.querySelector(".personel-bilgi"), "giriş bilgisi kartı");
+      const bilgi = g.querySelector(".personel-bilgi dl").textContent;
+      const mehmet = Object.values(uyeler()).find((u) => u.ad === "Mehmet");
+      const ayse = () => [...g.querySelectorAll(".personel-liste .personel-kart")].find((k) => k.textContent.includes("Ayşe"));
+      dugme("Seçtiğim bölümler", ayse()).click();
+      await kosul(() => uyeler().p1.gorebilir.odalar, "bölüm açma");
+      const acik = Object.assign({}, uyeler().p1.gorebilir);
+      dugme("Kayıt çalışanı", ayse()).click();
+      await kosul(() => !uyeler().p1.gorebilir.odalar, "kayıt türüne dönme");
+      $("personel-close").click();
+
+      const yol = "apartim/oteller/s1/rezervasyonlar/r1";
+      s.yaz(yol + "/giren", "Ayşe");
+      s.yaz(yol + "/odenenGunleri/2027-07-01", [{ id: "p_a", tutar: 400, tutarBirim: "TL", tutarTl: 400, yontem: "kasa", giren: "Ayşe", girenUid: "p1", zaman: 5 }]);
+      await bekle(200);
+      await db.rezervasyonOdenenHucreKaydet("r1", "2027-07-01", { tutarTl: 450, kurUsd: 30, yontem: "kasa" }, { odemeId: "p_a" });
+      const o = s.oku(yol).odenenGunleri["2027-07-01"][0];
+      APARTIM.rezervasyon.duzenle("r1");
+      const baslik = $("rez-modal-title").textContent;
+      return [
+        ["Sahip tam ekranda", tamEkran, ["none", true]],
+        ["Giriş bilgisi", bilgi, "GirişÇalışanKullanıcı adıMehmetŞifremehmet12"],
+        ["Yeni çalışan yetkisi", [mehmet.gorebilir, mehmet.yapabilir.rezervasyonYaz, mehmet.yapabilir.tahsilatYaz, mehmet.yapabilir.kasaYaz],
+          [{ rezervasyonlar: true, tahsilat: true, odalar: false, rapor: false, kasa: false }, true, true, false]],
+        ["Bölüm açma", [acik.odalar, acik.kasa], [true, false]],
+        ["Düzeltmede giren korunur", [o.tutarTl, o.giren, o.zaman], [450, "Ayşe", 5]],
+        ["Giren başlıkta", baslik, "Rezervasyon — 1. Oda · Ayşe girdi"]
       ];
     }
   }
