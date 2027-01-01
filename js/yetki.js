@@ -25,41 +25,6 @@
     { id: "doviz", etiket: "Döviz kurları" }
   ];
 
-  const KALIPLAR = [
-    {
-      id: "resepsiyon",
-      ad: "Resepsiyon",
-      gorebilir: { rezervasyonlar: true, tahsilat: true, odalar: true },
-      yapabilir: { rezervasyonYaz: true, tahsilatYaz: true }
-    },
-    {
-      id: "kasa",
-      ad: "Kasa dahil",
-      gorebilir: { rezervasyonlar: true, tahsilat: true, odalar: true, rapor: true, kasa: true },
-      yapabilir: { rezervasyonYaz: true, tahsilatYaz: true, kasaYaz: true }
-    },
-    {
-      id: "odalar",
-      ad: "Yalnız odalar",
-      gorebilir: { odalar: true },
-      yapabilir: {}
-    },
-    {
-      id: "tam",
-      ad: "Tüm personel yetkileri",
-      gorebilir: { rezervasyonlar: true, tahsilat: true, odalar: true, rapor: true, kasa: true },
-      yapabilir: {
-        rezervasyonYaz: true,
-        tahsilatYaz: true,
-        odaDuzenle: true,
-        kasaYaz: true,
-        kaynaklar: true,
-        odemeKalemleri: true,
-        doviz: true
-      }
-    }
-  ];
-
   const SEKME_ANAHTAR = {
     rezervasyonlar: "rezervasyonlar",
     tahsilat: "tahsilat",
@@ -261,9 +226,6 @@
   window.APARTIM = window.APARTIM || {};
   window.APARTIM.yetki = {
     GOREBILIR,
-    YAPABILIR,
-    KALIPLAR,
-    bayrakKopya,
     modullerdenYap,
     sahipKaydi,
     sahipMi,
@@ -276,7 +238,6 @@
     beklet,
     sifirla,
     kapiGoster,
-    ekranUygula,
     model: () => model
   };
 })();

@@ -151,6 +151,24 @@
     return paraBirimiNorm(rez?.paraBirimi);
   }
 
+  /**
+   * Elle yazılan veya Excel'den gelen tutarı okur: 1.000,50 | 1,000.50 | 1000.5 | 1.000
+   * İki ayraç varsa sondaki ondalıktır; tek ayraç üçlü grup ayırıyorsa binliktir.
+   * Boşsa null, okunamıyorsa NaN döner.
+   */
+  function tutarOku(metin) {
+    let s = String(metin == null ? "" : metin).replace(/[^\d,.-]/g, "").replace(/[.,-]+$/, "");
+    if (!s) return null;
+    const virgul = s.lastIndexOf(",");
+    const nokta = s.lastIndexOf(".");
+    if (virgul >= 0 && nokta >= 0) {
+      s = s.replace(virgul > nokta ? /\./g : /,/g, "");
+    } else if (/^-?[1-9]\d{0,2}([.,]\d{3})+$/.test(s)) {
+      s = s.replace(/[.,]/g, "");
+    }
+    return Number(s.replace(",", "."));
+  }
+
   /** basISO dahil, bitISO hariç */
   function aralikToplamlari(db, basISO, bitISO) {
     const toplam = { TL: 0, USD: 0, EUR: 0 };
@@ -277,6 +295,7 @@
     formatTutarKisa,
     formatKur,
     formatKurTarihi,
+    tutarOku,
     rezParaBirimi,
     aralikToplamlari,
     VARSAYILAN

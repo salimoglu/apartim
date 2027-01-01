@@ -272,9 +272,6 @@
     arsivModu,
     yilSec,
     bugunISO,
-    sezonBasBit,
-    mevcutYillar,
-    sezonEkle,
-    guncelleUI
+    sezonBasBit
   };
 })();

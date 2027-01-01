@@ -17,8 +17,6 @@
     filtre: "tumu"
   };
 
-  function pad(n) { return String(n).padStart(2, "0"); }
-
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;")

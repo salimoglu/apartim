@@ -54,7 +54,8 @@
   async function onbellekleriTemizle() {
     if (!("caches" in window)) return;
     const keys = await caches.keys();
-    await Promise.all(keys.map((k) => caches.delete(k)));
+    /* Aynı alan adındaki diğer sitelerin önbelleğine dokunma */
+    await Promise.all(keys.filter((k) => k.startsWith("apartim-")).map((k) => caches.delete(k)));
   }
 
   async function guncellemeYenile() {
@@ -344,20 +345,6 @@
     };
   }
 
-  function rezGeceGelirKesisim(rez, donemBas, donemBit) {
-    const db = window.APARTIM.db;
-    const tarihler = db.geceTarihleri(rez.giris, rez.cikis);
-    let gece = 0;
-    let gelir = 0;
-    tarihler.forEach((t, idx) => {
-      if (t >= donemBas && t < donemBit) {
-        gece++;
-        gelir += db.rezervasyonGeceUcreti(rez, idx + 1);
-      }
-    });
-    return { gece, gelir };
-  }
-
   function raporTahsilatYontemHesapla() {
     const db = window.APARTIM.db;
     const donem = raporDonemSinirlari();
@@ -461,17 +448,21 @@
     });
 
     tumRez.forEach((r) => {
-      const { gece, gelir } = rezGeceGelirKesisim(r, donem.bas, donem.bit);
+      if (!r) return;
+      /* Her gece kendi para biriminde sayılır (TL + USD karışık konaklama) */
+      const { gece, gelirPb } = db.rezAyKesisimGelir(r, donem.bas, donem.bit);
       if (gece <= 0) return;
       toplamGece += gece;
-      const pb = window.APARTIM.para?.rezParaBirimi(r) || "TL";
-      gelirPB[pb] += gelir;
       rezSayisi++;
-      if (daireOzet[r.daireId]) {
-        daireOzet[r.daireId].gece += gece;
-        daireOzet[r.daireId].rez += 1;
-        daireOzet[r.daireId].gelirPB[pb] += gelir;
+      const oda = daireOzet[r.daireId];
+      if (oda) {
+        oda.gece += gece;
+        oda.rez += 1;
       }
+      Object.keys(gelirPB).forEach((pb) => {
+        gelirPB[pb] += gelirPb[pb] || 0;
+        if (oda) oda.gelirPB[pb] += gelirPb[pb] || 0;
+      });
     });
 
     const toplamGelir = gelirPbToplamTL(gelirPB);
@@ -534,7 +525,7 @@
       const sat = document.createElement("div");
       sat.className = "rapor-daire-satir";
       sat.innerHTML =
-        "<span>" + d.ad + "</span>" +
+        "<span>" + escHtml(d.ad) + "</span>" +
         '<span class="rez-val">' + (o.rez || 0) + "</span>" +
         '<span class="gece-val">' + o.gece + "</span>" +
         '<span class="gelir-val">' + raporGelirOzetHtml(o.gelirPB, true) + "</span>" +
@@ -769,6 +760,8 @@
       sonGuncelleme: db.durum.dovizKurlari?.guncelleme
     });
     if (!live || live.onbellek) return live;
+    /* Kur yazma yetkisi olmayan personelde kur yalnızca bu oturumda geçerlidir */
+    if (window.APARTIM.yetki && !window.APARTIM.yetki.yazabilir("doviz")) return live;
 
     await db.dovizKurlariKaydet({
       USD: live.USD,
@@ -810,16 +803,12 @@
   }
 
   window.APARTIM.app = {
-    sekmeSec,
-    raporCiz,
     raporVerisi,
-    raporExportIndir,
     yatayModMu,
     modalAcikGuncelle,
     yatayModGuncelle,
     yonKilidiAc,
     dovizKurlariCanliGuncelle,
-    guncellemeYenile,
-    versiyonGoster
+    guncellemeYenile
   };
 })();

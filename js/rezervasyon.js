@@ -738,10 +738,14 @@
       const tekKayit = tekFiyatKayitMi(tf, g, c, u);
       const gPb = fiyatModu === "ayri" ? formGosterimPb(tf) : seciliParaBirimi();
       const kur = formKurCift();
+      /* Geceler eşitse fiyat ana alandan değil, bölünen / tek tek yazılan tutardan gelir */
+      const geceUcret = fiyatModu === "tek"
+        ? u
+        : geceFiyatOku(Object.values(tf)[0], u, seciliParaBirimi()).tutar;
       const rez = {
         giris: g,
         cikis: c,
-        gunlukUcret: u,
+        gunlukUcret: geceUcret,
         paraBirimi: gPb,
         tarihFiyatlari: tekKayit ? null : tf,
         kurUsd: kur.USD,
@@ -870,22 +874,16 @@
       alanYaz(e.telefon, rez.telefon || "");
       alanYaz(e.giris, rez.giris);
       alanYaz(e.cikis, rez.cikis);
-      fiyatFormYukle(rez);
       const pb = window.APARTIM.para?.paraBirimiSecimNorm?.(rez.paraBirimi) ||
         (window.APARTIM.para?.rezParaBirimi(rez) === "USD" ? "USD" : "TL");
       paraBirimiAyarla(pb);
       ucretEtiketGuncelle();
+      fiyatFormYukle(rez);
       alanYaz(e.notlar, rez.notlar || "");
       e.btnSil?.classList.remove("hidden");
       uyariGoster("");
       toplamHesapla();
       tarihAralikFormSenkron();
-      toplamAnlasmaSenkron({
-        giris: e.giris.value,
-        cikis: e.cikis.value,
-        gunlukUcret: Number(e.ucret?.value) || varsayilanUcret(),
-        tarihFiyatlari: fiyatModu === "tek" ? null : tarihFiyatlariOku()
-      });
       window.APARTIM.rezOzet?.konumKoru?.(rez.giris);
       modalAc();
     } catch (err) {
@@ -1008,10 +1006,11 @@
   }
 
   function silOnay() {
-    if (!mevcutRezId) return;
+    const rezId = mevcutRezId;
+    if (!rezId) return;
     onayAc("Bu rezervasyonu sil?", "Rezervasyon kalıcı olarak silinecek.", async () => {
       try {
-        await window.APARTIM.db.rezervasyonSil(mevcutRezId);
+        await window.APARTIM.db.rezervasyonSil(rezId);
         window.APARTIM.toast("Rezervasyon silindi", "basari");
         modalKapat();
       } catch (err) {
@@ -1072,6 +1071,9 @@
     const bg = bugunISO();
     const aktif = rez.giris <= bg && bg < rez.cikis;
     const gelecek = rez.giris > bg;
+    /* Çıkış gerçek bugüne yazılır; başka sezona bakarken düğme gösterilmez */
+    const gercekBugun = window.APARTIM.db.bugunISO();
+    const cikisYapilir = rez.giris <= gercekBugun && gercekBugun < rez.cikis;
 
     const durumEt = aktif ? "Aktif" : (gelecek ? "Yaklaşan" : "Tamamlandı");
     const kaynakAd = window.APARTIM.db.musteriKaynagiGorunenAd(rez) || "—";
@@ -1108,7 +1110,7 @@
       (rez.telefon ? '<div class="rez-kart-orta"><span>📞 ' + esc(rez.telefon) + '</span></div>' : "") +
       (rez.notlar ? '<div class="rez-kart-orta"><span>📝 ' + esc(rez.notlar) + '</span></div>' : "") +
       '<div class="rez-kart-alt">' +
-        (aktif ? '<button class="rez-kart-btn basari" data-aksiyon="cikis">Çıkış yap</button>' : '') +
+        (cikisYapilir ? '<button class="rez-kart-btn basari" data-aksiyon="cikis">Çıkış yap</button>' : '') +
         '<button class="rez-kart-btn" data-aksiyon="duzenle">Düzenle</button>' +
         '<button class="rez-kart-btn tehlike" data-aksiyon="sil">Sil</button>' +
       '</div>';
@@ -1213,10 +1215,7 @@
     yeni,
     duzenle,
     rezIdAl,
-    cikisAc,
-    listeRender,
     daireRezListele,
-    kartOlustur,
     onayAc
   };
 })();

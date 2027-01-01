@@ -8,6 +8,7 @@
   "use strict";
 
   let aktifDaireId = null;
+  let ucretZaman = null;
 
   function el(id) { return document.getElementById(id); }
 
@@ -52,13 +53,22 @@
     el("daire-panel-" + ad)?.classList.add("active");
   }
 
-  function ucretKaydet() {
+  async function ucretKaydet() {
+    clearTimeout(ucretZaman);
     if (!aktifDaireId) return;
-    const inp = el("daire-ucret-inp");
-    const yeni = Number(inp.value) || 0;
-    if (yeni < 0) return;
-    window.APARTIM.db.daireGuncelle(aktifDaireId, { gunlukUcret: yeni });
-    window.APARTIM.toast("Günlük ücret güncellendi", "basari");
+    const metin = el("daire-ucret-inp").value.trim();
+    const yeni = Number(metin);
+    /* Alan silinip yeniden yazılırken 0 kaydetme */
+    if (!metin || !Number.isFinite(yeni) || yeni < 0) return;
+    const db = window.APARTIM.db;
+    if (yeni === (Number(db.daireGetir(aktifDaireId)?.gunlukUcret) || 0)) return;
+    try {
+      await db.daireGuncelle(aktifDaireId, { gunlukUcret: yeni });
+      window.APARTIM.toast("Günlük ücret güncellendi", "basari");
+    } catch (err) {
+      /* Hata bildirimini veri katmanı gösterir */
+      console.warn("ucretKaydet", err);
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -70,10 +80,9 @@
 
     const ucret = el("daire-ucret-inp");
     if (ucret) {
-      let zaman = null;
       ucret.addEventListener("input", () => {
-        if (zaman) clearTimeout(zaman);
-        zaman = setTimeout(ucretKaydet, 600);
+        clearTimeout(ucretZaman);
+        ucretZaman = setTimeout(ucretKaydet, 600);
       });
       ucret.addEventListener("change", ucretKaydet);
     }
@@ -90,7 +99,7 @@
   });
 
   window.APARTIM.daire = {
-    ac, kapat, panelSec,
+    ac, kapat,
     aktifId: () => aktifDaireId
   };
 })();

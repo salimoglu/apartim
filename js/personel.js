@@ -195,10 +195,11 @@
     ekleniyor = true;
     const btn = form.querySelector("[data-alan=ekle]");
     if (btn) btn.disabled = true;
-    const auth2 = await ikincilAuth(AUTH_OLUSTUR);
+    let auth2 = null;
     let uid = "";
     let yenile = false;
     try {
+      auth2 = await ikincilAuth(AUTH_OLUSTUR);
       const cred = await auth2.createUserWithEmailAndPassword(adArac.email(ad.anahtar), sifre);
       uid = cred.user.uid;
       await cred.user.updateProfile({ displayName: ad.gorunen });
@@ -538,9 +539,10 @@
     kaydediyor = true;
     const btn = kutu.querySelector("[data-alan=giris-kaydet]");
     if (btn) btn.disabled = true;
-    const auth2 = await ikincilAuth(AUTH_GUNCELLE);
+    let auth2 = null;
     let yenile = false;
     try {
+      auth2 = await ikincilAuth(AUTH_GUNCELLE);
       const cred = await eskiEpostaIleGir(
         auth2,
         adArac.email(eski.anahtar),

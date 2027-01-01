@@ -132,10 +132,6 @@
     return KALEM_AD[y] || y || "Nakit";
   }
 
-  function kalemTamAd(yontem) {
-    return kalemAd(yontem);
-  }
-
   function pbNavGuncelle() {
     document.querySelectorAll(".kasa-pb-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.pb === aktifPb);
@@ -325,7 +321,7 @@
           "</span>" +
           '<span class="kasa-musteri">' + esc(h.musteri || "—") + "</span>" +
           '<span class="kasa-kalem kasa-kalem-' + esc(yontem) + '" title="' +
-            esc(kalemTamAd(yontem)) + '">' + esc(kalem) + "</span>" +
+            esc(kalem) + '">' + esc(kalem) + "</span>" +
           '<span class="kasa-not' + (h.not ? "" : " soluk") + '">' +
             esc(h.not || "—") +
           "</span>" +

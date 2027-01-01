@@ -41,8 +41,9 @@
     let y = durum.yil, m = durum.ay + yon;
     if (m < 0) { m = 11; y--; }
     else if (m > 11) { m = 0; y++; }
-    durum.yil = y; durum.ay = m;
+    /* yilSec eşzamanlı olarak ayı bugüne çeker; hedef ay ondan sonra yazılır */
     window.APARTIM.gorunum?.yilSec?.(y);
+    durum.yil = y; durum.ay = m;
     ciz();
   }
   function bugunYap() {
@@ -105,13 +106,17 @@
       geceEtiket = geceNo + "/" + toplamGece;
     }
 
+    const gece = db.rezervasyonGeceKaydi(rez, geceNo);
+    const para = window.APARTIM.para;
+    const ucretTam = para ? para.formatTutar(gece.tutar, gece.pb) : fmt(gece.tutar) + " " + gece.pb;
     return {
       ad: kisaAd(rez.misafirAdi || "Misafir", 12),
       geceEtiket,
       simge: db.musteriKaynagiSimge(rez.kaynakId),
-      ucret: db.rezervasyonGeceUcreti(rez, geceNo),
+      ucretKisa: fmt(gece.tutar) + (gece.pb === "TL" ? "" : para?.simge(gece.pb) || gece.pb),
+      ucretTam,
       title: (rez.misafirAdi || "Misafir") + " • " + rez.giris + " → " + rez.cikis +
-        " • " + geceEtiket + " • " + fmt(db.rezervasyonGeceUcreti(rez, geceNo)) + " TL"
+        " • " + geceEtiket + " • " + ucretTam
     };
   }
 
@@ -123,7 +128,7 @@
         '<div class="takvim-rez-meta">' +
           '<span class="takvim-rez-gece">' + esc(bilgi.geceEtiket) + '</span>' +
           '<span class="takvim-rez-kat" title="Kaynak">' + esc(bilgi.simge) + '</span>' +
-          '<span class="takvim-rez-ucret">' + fmt(bilgi.ucret) + '</span>' +
+          '<span class="takvim-rez-ucret">' + esc(bilgi.ucretKisa) + '</span>' +
         '</div>' +
       '</div>'
     );
@@ -136,7 +141,8 @@
     if (!db || !rez) return "";
     const bilgi = konakBilgi(rez, isoT, hucreTip);
     if (!bilgi) return "";
-    const ozet = db.rezervasyonOzeti(rez);
+    const toplam = db.rezervasyonToplamGosterim(rez);
+    const toplamGece = db.geceSayisi(rez.giris, rez.cikis);
     const kaynak = db.musteriKaynagiAd(rez.kaynakId) || "—";
     const odenen = db.rezervasyonOdenenToplam(rez);
     const kalan = db.rezervasyonKalanHesapla(rez);
@@ -170,15 +176,15 @@
         '<div class="takvim-detay-satir"><span>Giriş</span><strong>' + esc(rez.giris) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Çıkış</span><strong>' + esc(rez.cikis) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Kalacağı gün</span><strong>' +
-          esc(bilgi.geceEtiket) + " / " + ozet.toplamGece + "</strong></div>" +
+          esc(bilgi.geceEtiket) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Kaynak</span><strong>' +
           esc(bilgi.simge + " " + kaynak) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Bu gece</span><strong>' +
-          fmtPb(bilgi.ucret) + "</strong></div>" +
+          esc(bilgi.ucretTam) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Ort. fiyat</span><strong>' +
-          fmtPb(ozet.gecelik) + "</strong></div>" +
+          esc(fmtPb(toplamGece ? toplam / toplamGece : 0)) + "</strong></div>" +
         '<div class="takvim-detay-satir"><span>Toplam</span><strong>' +
-          fmtPb(ozet.toplamTutar) + "</strong></div>" +
+          esc(fmtPb(toplam)) + "</strong></div>" +
         (odenen > 0
           ? '<div class="takvim-detay-satir"><span>Tahsilat</span><strong>' +
             esc(fmtPb(odenen)) + "</strong></div>"
@@ -230,7 +236,7 @@
           '<div class="takvim-detay-icerik"></div>' +
           '<div class="takvim-detay-alt">' +
             '<button type="button" class="takvim-detay-duzenle hidden">Düzenle</button>' +
-            '<p class="takvim-detay-ipucu"></p>' +
+            '<p class="takvim-detay-ipucu">Kapatmak için dışarıya veya ×’e dokunun</p>' +
           "</div>" +
         "</div>";
       document.body.appendChild(pop);
@@ -254,18 +260,15 @@
     pop.querySelector(".takvim-detay-tarih").textContent = tarihEtiket(tarih) || tarih || "";
     pop.querySelector(".takvim-detay-icerik").innerHTML = html;
     const duzenleBtn = pop.querySelector(".takvim-detay-duzenle");
-    const ipucu = pop.querySelector(".takvim-detay-ipucu");
     if (onDuzenle) {
       duzenleBtn.classList.remove("hidden");
       duzenleBtn.onclick = () => {
         takvimDetayKapat();
         onDuzenle();
       };
-      ipucu.textContent = "Kapatmak için dışarıya veya ×’e dokunun";
     } else {
       duzenleBtn.classList.add("hidden");
       duzenleBtn.onclick = null;
-      ipucu.textContent = "Kapatmak için dışarıya veya ×’e dokunun";
     }
     ozetHoverGizle();
     pop.classList.remove("hidden");
@@ -396,7 +399,7 @@
         '<span class="takvim-turnover-ad">' + esc(b.ad) + '</span>' +
         '<span class="takvim-rez-gece">' + esc(b.geceEtiket) + '</span>' +
         '<span class="takvim-rez-kat">' + esc(b.simge) + '</span>' +
-        '<span class="takvim-rez-ucret">' + fmt(b.ucret) + '</span>' +
+        '<span class="takvim-rez-ucret">' + esc(b.ucretKisa) + '</span>' +
       '</div>'
     ) : "";
     return (
@@ -432,7 +435,7 @@
     h.appendChild(info);
   }
 
-  function gunSinifi(isoTarih, daire) {
+  function gunSinifi(isoTarih) {
     const gd = window.APARTIM.db.daireGunDurumu(durum.daireId, isoTarih);
     const sinif = [];
 
@@ -488,12 +491,11 @@
     }
 
     const db = window.APARTIM.db;
-    const daire = db ? db.daireGetir(durum.daireId) : null;
     const bg = window.APARTIM.gorunum?.bugunISO?.() || (db ? db.bugunISO() : "");
 
     for (let d = 1; d <= sonGun; d++) {
       const isoT = iso(durum.yil, durum.ay, d);
-      const { sinif, gd, rez } = gunSinifi(isoT, daire);
+      const { sinif, gd, rez } = gunSinifi(isoT);
       const h = document.createElement("div");
       h.className = "takvim-hucre " + sinif;
       if (isoT === bg) h.classList.add("bugun");
@@ -504,11 +506,7 @@
       no.textContent = d;
       h.appendChild(no);
 
-      if (gd.tip === "turnover") {
-        hucreBilgiEkle(h, gd, rez, isoT);
-      } else if (rez) {
-        hucreBilgiEkle(h, gd, rez, isoT);
-      }
+      hucreBilgiEkle(h, gd, rez, isoT);
 
       const duzenle = () => {
         const rezervasyon = window.APARTIM.rezervasyon;
@@ -616,7 +614,6 @@
     ayOlustur,
     yenidenCiz: ciz,
     durum,
-    ozetKartGoster,
     ozetHoverBagla,
     ozetHoverGoster,
     ozetHoverGizle

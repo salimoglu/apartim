@@ -119,18 +119,13 @@
   }
 
   window.APARTIM.avatar = {
-    VERSIYON: V,
     VARSAYILAN,
     liste: AVATARLAR,
-    srcUrl,
-    coz,
     guncelle,
     kullaniciyaEkle,
     depoOku,
     depoYaz,
-    depoSil,
-    seciciAc,
-    seciciKapat
+    depoSil
   };
 
   function seciliIsaretle(avatarId) {

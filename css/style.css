@@ -840,8 +840,6 @@ body.sekme-rezervasyonlar .rez-ozet-tab-araclar {
   background: var(--bos-temiz);
 }
 .daire-kart-durum.durum-dolu .daire-kart-durum-nokta { background: var(--dolu); }
-.daire-kart-durum.durum-kirli .daire-kart-durum-nokta { background: var(--bos-kirli); }
-.daire-kart-durum.durum-temizleniyor .daire-kart-durum-nokta { background: var(--temizleniyor); }
 .daire-kart-ozet {
   display: flex;
   flex-direction: column;
@@ -2418,8 +2416,6 @@ body.modal-acik .modal-body {
   border-color: var(--vurgu);
   box-shadow: 0 0 0 3px var(--vurgu-soluk);
 }
-.field-row { display: flex; gap: 10px; }
-.field-row .field-group { flex: 1; margin-bottom: 0; }
 
 .modal-aciklama {
   margin: 0 0 14px;
@@ -2978,10 +2974,6 @@ html:not(.theme-light) .rez-kaynak-badge {
   background: rgba(46, 204, 113, 0.22);
   border-color: rgba(46, 204, 113, 0.35);
 }
-.rez-tarih-aralik-takvim .mini-takvim-hucre.aralik-onizleme {
-  background: rgba(46, 204, 113, 0.12);
-  border-color: rgba(46, 204, 113, 0.25);
-}
 .rez-tarih-aralik-takvim .mini-takvim-hucre.aralik-bas {
   background: var(--vurgu);
   color: #fff;
@@ -3175,11 +3167,6 @@ html:not(.theme-light) .rez-kaynak-badge {
   min-width: 0;
   text-align: right;
 }
-.rez-tarih-tl,
-.rez-tarih-pb {
-  font-size: 12px;
-  color: var(--metin-soluk);
-}
 .rez-tarih-pb-toggle {
   display: inline-flex;
   align-items: center;
@@ -3208,18 +3195,6 @@ html:not(.theme-light) .rez-kaynak-badge {
 .rez-tarih-pb-toggle:focus-visible {
   outline: 2px solid var(--vurgu);
   outline-offset: 2px;
-}
-.rez-ucret-para-satir { align-items: flex-end; }
-.rez-toplam-anlasma-satir {
-  align-items: flex-end;
-  gap: 10px;
-  margin-top: 4px;
-}
-.rez-toplam-bol-btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  margin-bottom: 1px;
-  min-height: 42px;
 }
 .rez-fiyat-ipucu {
   font-size: 11px;
@@ -4258,7 +4233,6 @@ html:not(.theme-light) .rez-kaynak-badge {
 .kasa-kalem-booking { color: #b4a6ff; }
 .kasa-kalem-havale { color: var(--uyari); }
 .kasa-kalem-diger { color: var(--metin-soluk); }
-.kasa-kalem-ozel { color: #7ec8e3; }
 html.theme-light .kasa-kalem-booking { color: #5b46c9; }
 .kasa-not {
   font-size: 11px;
@@ -6210,20 +6184,6 @@ html.yetki-otel:not(.yetki-yaz-kasaYaz) #kasa-kayit-form {
 }
 .yetki-eski-uyari.hidden { display: none; }
 .modal-box-personel { max-width: 640px; }
-.yetki-grup-baslik {
-  margin: 14px 0 4px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: var(--metin-soluk);
-}
-.yetki-satir {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-  font-size: 14px;
-}
 .personel-liste { display: flex; flex-direction: column; gap: 10px; }
 .personel-ekle-btn { width: 100%; }
 .personel-blok { display: flex; flex-direction: column; gap: 8px; }

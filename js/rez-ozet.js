@@ -274,13 +274,6 @@
     return rezOutKalanStackHtml(rez) || "—";
   }
 
-  function parseTutarGiris(val) {
-    const s = String(val || "").trim().replace(/[^\d,.-]/g, "");
-    if (!s) return null;
-    const n = Number(s.replace(/\./g, "").replace(",", "."));
-    return Number.isFinite(n) ? n : NaN;
-  }
-
   function rezSonGeceMi(rez, tarih) {
     const db = window.APARTIM.db;
     if (!db || !rez?.cikis || !tarih) return false;
@@ -349,6 +342,7 @@
     if (durum.buguneKaydir) {
       durum.seciliTarih = bugun;
     } else {
+      durum.seciliTarih = null;
       durum.ayKaydir = aktifAyaHedefAy();
     }
     return durum.buguneKaydir;
@@ -968,7 +962,7 @@
           usdEl.value = "";
           return;
         }
-        const tl = parseTutarGiris(ham);
+        const tl = window.APARTIM.para.tutarOku(ham);
         if (!Number.isFinite(tl) || tl < 0) return;
         tahsilatCeviriciYaz(usdEl, tl / kur);
       } else if (kaynak === "usd") {
@@ -977,7 +971,7 @@
           tlEl.value = "";
           return;
         }
-        const usd = parseTutarGiris(ham);
+        const usd = window.APARTIM.para.tutarOku(ham);
         if (!Number.isFinite(usd) || usd < 0) return;
         tahsilatCeviriciYaz(tlEl, usd * kur);
       }
@@ -1001,8 +995,8 @@
   function tahsilatGirisOku() {
     const tlHam = document.getElementById("odeme-tutar-tl")?.value?.trim() || "";
     const usdHam = document.getElementById("odeme-tutar-usd")?.value?.trim() || "";
-    const tl = tlHam === "" ? 0 : parseTutarGiris(tlHam);
-    const usd = usdHam === "" ? 0 : parseTutarGiris(usdHam);
+    const tl = tlHam === "" ? 0 : window.APARTIM.para.tutarOku(tlHam);
+    const usd = usdHam === "" ? 0 : window.APARTIM.para.tutarOku(usdHam);
     return { tlHam, usdHam, tl, usd };
   }
 
@@ -1169,20 +1163,24 @@
       odemeDuzenleDurum.odemeId = kayit?.id || null;
     }
 
-    let tlVal = "";
-    let usdVal = "";
+    let tlVal = 0;
+    let usdVal = 0;
     if (info.manuel || kayit) {
       if ((info.tutarTl || 0) > 0 || (info.tutarUsd || 0) > 0) {
-        if ((info.tutarTl || 0) > 0) tlVal = String(info.tutarTl);
-        if ((info.tutarUsd || 0) > 0) usdVal = String(info.tutarUsd);
+        tlVal = info.tutarTl || 0;
+        usdVal = info.tutarUsd || 0;
       } else if (info.tutar > 0) {
-        if (info.tutarBirim === "TL" || pb === "TL") tlVal = String(info.tutar);
-        else if (pb === "USD") usdVal = String(info.tutar);
-        else tlVal = String(info.tutar);
+        /* Eski tek tutarlı kayıt rezervasyonun birimindedir; EUR ise TL karşılığı yazılır */
+        const kayitPb = info.tutarBirim === "TL"
+          ? "TL"
+          : (window.APARTIM.para?.rezParaBirimi(rez) || pb);
+        if (kayitPb === "USD") usdVal = info.tutar;
+        else if (kayitPb === "EUR" && pb === "TL") tlVal = info.tutarPb;
+        else tlVal = info.tutar;
       }
     }
-    if (inpTl) inpTl.value = tlVal;
-    if (inpUsd) inpUsd.value = usdVal;
+    tahsilatCeviriciYaz(inpTl, tlVal);
+    tahsilatCeviriciYaz(inpUsd, usdVal);
     tahsilatAktarBayrakTemizle();
     if (sel) {
       const y = info.yontem === "elden"
@@ -1350,7 +1348,8 @@
 
   async function odemeModalKaydet(temizle) {
     const ctx = odemeDuzenleDurum;
-    if (!ctx) return;
+    /* Çift dokunuş aynı tahsilatı iki kez yazmasın */
+    if (!ctx || ctx.kaydediliyor) return;
     const db = window.APARTIM.db;
     const rez = db?.durum.rezervasyonlar[ctx.rezId];
     if (!db || !rez) return odemeModalKapat();
@@ -1387,10 +1386,14 @@
         const not = String(document.getElementById("odeme-not")?.value || "")
           .trim()
           .slice(0, 200);
+        /* Düzenlenen tahsilat alındığı günün kurunu korur */
+        const eskiKur = ctx.odemeId
+          ? Number(db.rezervasyonOdenenKayitGetir(rez, ctx.odemeId)?.kurUsd)
+          : 0;
         kayit = {
           tutarTl: tlSafe > 0 ? tlSafe : undefined,
           tutarUsd: usdSafe > 0 ? usdSafe : undefined,
-          kurUsd: tahsilatKurUsd(),
+          kurUsd: eskiKur > 0 ? eskiKur : tahsilatKurUsd(),
           yontem: document.getElementById("odeme-yontem")?.value || "kasa"
         };
         if (not) kayit.not = not;
@@ -1398,6 +1401,7 @@
     }
 
     try {
+      ctx.kaydediliyor = true;
       const ekstra = {
         tahsilatTamamlandi: temizle ? false : tamamla,
         odemeId: ctx.odemeId || undefined
@@ -1420,10 +1424,13 @@
       });
       rezCikisKalanHucreleriYenile(ctx.rezId, guncel);
 
-      /* Kayıt sonrası ekran açık kalır; çarpı / İptal ile kapatılır */
-      tahsilatFormuTemizleYeni(guncel, tarih);
-      const chk = document.getElementById("tahsilat-tamamla");
-      if (chk) chk.checked = !!guncel.tahsilatTamamlandi;
+      /* Kayıt sonrası ekran açık kalır; çarpı / İptal ile kapatılır.
+         Bu arada başka rezervasyonun formu açıldıysa ona dokunma. */
+      if (odemeDuzenleDurum === ctx) {
+        tahsilatFormuTemizleYeni(guncel, tarih);
+        const chk = document.getElementById("tahsilat-tamamla");
+        if (chk) chk.checked = !!guncel.tahsilatTamamlandi;
+      }
       if (temizle) {
         window.APARTIM.toast?.("Tahsilat silindi", "basari");
       } else {
@@ -1437,6 +1444,8 @@
       }
     } catch (err) {
       window.APARTIM.toast(err.message || "Kaydedilemedi", "hata");
+    } finally {
+      ctx.kaydediliyor = false;
     }
   }
 
@@ -1676,12 +1685,12 @@
     return table;
   }
 
-  function tabloTamamla(wrap, table, daireler) {
+  function tabloTamamla(table, daireler) {
     sonDaireler = daireler;
     stickyBaslikOlcul(table);
     scheduleSutunOlcul(table, daireler);
     tabloScrollGozlem(table);
-    scrollGeriYukleSonra(wrap, table);
+    scrollGeriYukleSonra(table);
   }
 
   function tabloScrollGozlem(table) {
@@ -1860,15 +1869,14 @@
     return { top: sc.scrollTop || 0, left: sc.scrollLeft || 0 };
   }
 
-  function scrollKonumKoru(zorla) {
+  function scrollKonumKoru() {
     if (durum.buguneKaydir) return;
-    if (zorla || korunanScroll == null) korunanScroll = scrollKonumAl();
+    if (korunanScroll == null) korunanScroll = scrollKonumAl();
   }
 
-  /** Modal kayıt / düzenleme öncesi scroll ve tarih konumunu koru */
+  /** Modal kayıt / düzenleme öncesi tarihi seç; scroll konumunu çizim anında tabloCiz alır */
   function konumKoru(tarih) {
     if (tarih) durum.seciliTarih = tarih;
-    scrollKonumKoru(true);
   }
 
   function scrollElemana(sc, el, ortala) {
@@ -1936,7 +1944,7 @@
     return kutu?.dataset.tarih || null;
   }
 
-  function scrollGeriYukle(wrap, table) {
+  function scrollGeriYukle(table) {
     const sc = scrollKapsayici || document.querySelector(".rez-ozet-scroll");
     if (!sc) return;
 
@@ -1978,6 +1986,7 @@
     if (korunanScroll != null && (korunanScroll.top > 0 || korunanScroll.left > 0)) {
       sc.scrollTop = korunanScroll.top;
       sc.scrollLeft = korunanScroll.left;
+      if (takvimUstMi(table)) sutunIsaretle(table, durum.seciliTarih);
       return;
     }
 
@@ -1993,17 +2002,25 @@
     }
   }
 
-  function scrollGeriYukleSonra(wrap, table) {
-    const hedefTarih = durum.seciliTarih;
+  let scrollSira = 0;
+
+  function scrollGeriYukleSonra(table) {
+    const sira = ++scrollSira;
+    /* Kullanıcının kaydırdığı yer geri yükleniyorsa seçili tarihe atlama */
+    const yerinde = !durum.buguneKaydir && durum.ayKaydir == null &&
+      korunanScroll != null && (korunanScroll.top > 0 || korunanScroll.left > 0);
+    const hedefTarih = yerinde ? null : durum.seciliTarih;
     requestAnimationFrame(() => {
-      scrollGeriYukle(wrap, table);
-      requestAnimationFrame(() => scrollGeriYukle(wrap, table));
-      setTimeout(() => {
-        scrollGeriYukle(wrap, table);
+      if (sira !== scrollSira) return;
+      scrollGeriYukle(table);
+      /* Konum ancak son denemeden sonra unutulur; erken silinirse seçili tarihe atlar */
+      requestAnimationFrame(() => {
+        if (sira !== scrollSira) return;
+        scrollGeriYukle(table);
         korunanScroll = null;
-      }, 0);
+      });
       setTimeout(() => {
-        if (!hedefTarih) return;
+        if (!hedefTarih || sira !== scrollSira) return;
         const sc = scrollKapsayici || document.querySelector(".rez-ozet-scroll");
         if (takvimUstMi(table)) {
           const el = table.querySelector('.rez-ozet-gun-baslik[data-tarih="' + hedefTarih + '"]');
@@ -2202,7 +2219,7 @@
     const myToken = ++renderToken;
 
     sonOlculGenislik = 0;
-    scrollKonumKoru(false);
+    scrollKonumKoru();
     const ilkYukleme = !wrap.querySelector(".rez-ozet-table");
 
     const daireler = dairelerOzetSirasi(db);
@@ -2233,7 +2250,7 @@
       else wrap.appendChild(table);
     }
 
-    tabloTamamla(wrap, table, daireler);
+    tabloTamamla(table, daireler);
   }
 
   function satirlariEkle(hedef, basIdx, y, gunler, daireler, harita, bugun, colSpan) {
@@ -3092,7 +3109,6 @@
 
   window.APARTIM.rezOzet = {
     tabloCiz, tabloCizPlanla, rezSekmeAc, buguneGit, konumKoru,
-    tamEkranKapat, modalRezBodyeAl, sutunOlculYenile, tahsilatAc,
-    formasyonSec, formasyonSabitle
+    tamEkranKapat, modalRezBodyeAl, sutunOlculYenile, tahsilatAc
   };
 })();

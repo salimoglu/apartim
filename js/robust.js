@@ -565,6 +565,10 @@
       const liste = await depoListele(uidAl());
       const korumaKayit = liste.find((k) => k.korumaSlot && k.zarf);
       if (korumaKayit) referans = korumaKayit.zarf.ozet;
+      /* Bilerek yapılan azalma korumadan yeniyse karşılaştırma onunla yapılır */
+      if (meta.kabulOzet && (Number(meta.kabulZaman) || 0) >= (Number(korumaKayit?.zaman) || 0)) {
+        referans = meta.kabulOzet;
+      }
     } catch (e) { /* referans şart değil */ }
     if (!referans && meta.ozet) referans = meta.ozet;
     const supheli = !kritikMi(sebep) && sebep !== "manuel" && supheliMi(referans, yeniOzet);
@@ -621,6 +625,7 @@
       zaman: simdi,
       ozet: yeniOzet
     });
+    if (sebep === "manuel") azalmaKabul(yeniOzet);
 
     let bulut = false;
     const bulutaIzin = secenek.bulut !== false && bulutKarari({
@@ -648,6 +653,15 @@
 
     if (modalAcikMi()) listeyiYenile().catch(() => {});
     return { atlandi: false, yerel: true, bulut, supheli, parmak: uret.parmak, zarf };
+  }
+
+  /**
+   * Kullanıcının onayladığı hal (sezon temizliği, geri yükleme, elle yedek).
+   * Koruma kopyası durur; sonraki otomatik yedekler şüpheli sayılıp buluttan kesilmez.
+   */
+  function azalmaKabul(yeniOzet) {
+    const o = yeniOzet || ozet(window.APARTIM.db.anlikVeriAl());
+    metaYaz({ kabulOzet: o, kabulZaman: Date.now() });
   }
 
   function hemen(sebep, opts) {
@@ -975,6 +989,7 @@
       const oncesi = await hemen("geri-yukle-oncesi");
       if (!oncesi?.yerel) throw new Error("Güncel hal yedeklenemedi. Geri yükleme iptal edildi.");
       await window.APARTIM.db.anlikVeriUygula(kontrol.veri);
+      azalmaKabul(gelen);
       window.APARTIM.toast?.("Robust yedeği geri yüklendi", "basari");
       window.APARTIM.rezOzet?.tabloCizPlanla?.();
       planla("otomatik", 3000);
@@ -1055,11 +1070,9 @@
   window.APARTIM = window.APARTIM || {};
   window.APARTIM.robust = {
     hemen,
-    modalAc,
-    modalKapat,
+    azalmaKabul,
     _cekirdek: {
       kanon,
-      veriNorm,
       parmakUret,
       ozet,
       supheliMi,
@@ -1068,7 +1081,6 @@
       bulutKarari,
       korumaGuncellenmeli,
       zarfDogrula,
-      kritikMi,
       FORMAT,
       SURUM
     }

@@ -149,11 +149,4 @@
   document.addEventListener("apartim:auth-hazir", () => {
     setTimeout(bannerDene, 600);
   });
-
-  window.APARTIM.pwaInstall = {
-    bannerDene,
-    bannerGizle,
-    yukle: yukleTikla,
-    zatenYuklu
-  };
 })();

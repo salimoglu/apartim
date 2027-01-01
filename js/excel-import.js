@@ -50,44 +50,10 @@
     return "TL";
   }
 
-  /** Sayıyı agresif okur: 1.000,00₺ | 1000 | 1,000.00 | 1000.5 */
+  /** Hücredeki tutar: 1.000,00₺ | 1000 | 1,000.00 | 1000.5 — okunamazsa null */
   function sayiParse(metin) {
-    let s = hucreMetin(metin);
-    if (!s || s === "—" || s === "-" || s === "–") return null;
-    s = s.replace(/[₺$€]/g, " ").replace(/\b(TL|USD|EUR)\b/gi, " ").trim();
-    if (!s) return null;
-    /* Excel bazen sayı bırakır */
-    if (/^-?\d+(\.\d+)?$/.test(s)) {
-      const n = Number(s);
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    }
-    /* TR: 1.000,50 veya 1000,50 */
-    if (/\d,\d{1,2}$/.test(s) || (s.indexOf(",") >= 0 && s.indexOf(".") >= 0)) {
-      const ham = s.replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
-      const n = Number(ham);
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    }
-    /* US: 1,000.50 */
-    if (/\d\.\d{1,2}$/.test(s) && s.indexOf(",") >= 0) {
-      const ham = s.replace(/\s/g, "").replace(/,/g, "");
-      const n = Number(ham);
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    }
-    /* Düz rakam kümesi */
-    const m = s.match(/-?[\d.\s,]+/);
-    if (!m) return null;
-    let ham = m[0].replace(/\s/g, "");
-    if (ham.indexOf(",") >= 0 && ham.indexOf(".") >= 0) {
-      if (ham.lastIndexOf(",") > ham.lastIndexOf(".")) {
-        ham = ham.replace(/\./g, "").replace(",", ".");
-      } else {
-        ham = ham.replace(/,/g, "");
-      }
-    } else if (ham.indexOf(",") >= 0) {
-      ham = ham.replace(",", ".");
-    }
-    const n = Number(ham);
-    return Number.isFinite(n) && n >= 0 ? n : null;
+    const n = window.APARTIM.para.tutarOku(hucreMetin(metin));
+    return n != null && Number.isFinite(n) && n >= 0 ? n : null;
   }
 
   function tutarParse(metin) {
@@ -158,8 +124,11 @@
   /* Referans: Booking, Eski müşteri, Kapıdan gelen, Misafir, Albatros (+ kullanıcı kategorileri) */
   const KATEGORI_TAKMA = {
     booking: "booking",
+    "eski müşteri": "eski-musteri",
     "eski musteri": "eski-musteri",
+    "kapıdan gelen": "kapi",
     "kapidan gelen": "kapi",
+    "kapı": "kapi",
     kapi: "kapi",
     misafir: "misafir",
     albatros: "albatros"
@@ -444,6 +413,42 @@
     return bloklar;
   }
 
+  /**
+   * Dosya yalnızca sezon satırlarını içerir. İlk / son satırda kesilen konaklamanın
+   * dosya dışında kalan geceleri mevcut kayıttan korunur.
+   */
+  function dosyaDisiniKoru(veri, mevcut, fiyatlar, ilkGun, sonHaric) {
+    const db = window.APARTIM.db;
+    const basUzar = veri.giris === ilkGun && mevcut.giris < veri.giris;
+    const sonUzar = veri.cikis === sonHaric && mevcut.cikis > veri.cikis;
+    if (!basUzar && !sonUzar) return;
+    if (basUzar) veri.giris = mevcut.giris;
+    if (sonUzar) veri.cikis = mevcut.cikis;
+    veri.tarihFiyatlari = {};
+    db.geceTarihleri(veri.giris, veri.cikis).forEach((t) => {
+      veri.tarihFiyatlari[t] = fiyatlar[t] ||
+        db.rezervasyonGeceKaydi(mevcut, db.geceSayisi(mevcut.giris, t) + 1);
+    });
+  }
+
+  /**
+   * Dosyada görünmeyen tahsilatlar (son gece "Kalan" yazar, konaklama dışı günler hiç yoktur)
+   * silinmez; tutarı değişmeyen gün notu, kalemi ve kuruyla kalır.
+   */
+  function odemeleriBirlestir(mevcut, gelen) {
+    const db = window.APARTIM.db;
+    const out = Object.assign({}, mevcut?.odenenGunleri || {});
+    const esit = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.01;
+    Object.keys(gelen).forEach((t) => {
+      const eski = db.rezervasyonOdenenGosterim(mevcut, t);
+      const yeni = gelen[t];
+      const eskiTl = eski.tutarTl || eski.tutarUsd ? eski.tutarTl : eski.tutar;
+      if (eski.adet && esit(eskiTl, yeni.tutarTl) && esit(eski.tutarUsd, yeni.tutarUsd)) return;
+      out[t] = yeni;
+    });
+    return out;
+  }
+
   function planOlustur(matris) {
     const db = window.APARTIM.db;
     if (!db?.durum?.yuklendi) throw new Error("Veriler henüz yüklenmedi");
@@ -459,6 +464,8 @@
     });
     const yapi = yapiBul(matris);
     const plan = { ekle: [], guncelle: [], atla: [], hatalar: [], ozet: "" };
+    const ilkGun = yapi.gunler[0].iso;
+    const sonHaric = db.gunEkleISO(yapi.gunler[yapi.gunler.length - 1].iso, 1);
 
     yapi.odalar.forEach((odaBilgi) => {
       const daire = daireEsle(odaBilgi.ad, daireler);
@@ -487,9 +494,9 @@
         let paraBirimi = "TL";
         let tarihFiyatlari = null;
         paraBirimi = fiyatDegerleri[0].pb === "USD" ? "USD" : "TL";
-        const tutarlar = fiyatDegerleri.map((f) => f.tutar);
-        const tek = tutarlar.every((t) => t === tutarlar[0]);
-        gunlukUcret = tutarlar[0];
+        const tek = fiyatDegerleri.every((f) =>
+          f.tutar === fiyatDegerleri[0].tutar && f.pb === fiyatDegerleri[0].pb);
+        gunlukUcret = fiyatDegerleri[0].tutar;
         if (!(gunlukUcret > 0)) {
           plan.atla.push({
             etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + giris,
@@ -526,10 +533,21 @@
         };
         if (odenenGunleri) veri.odenenGunleri = odenenGunleri;
 
+        const guncelle = (mevcut) => {
+          /* Kategori hücresi boşsa kayıttaki kategori değişmez */
+          if ((!b.kt || b.kt === "—") && mevcut.kaynakId) veri.kaynakId = mevcut.kaynakId;
+          dosyaDisiniKoru(veri, mevcut, b.fiyatlar, ilkGun, sonHaric);
+          plan.guncelle.push({
+            id: mevcut.id,
+            veri,
+            etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + veri.giris + "→" + veri.cikis
+          });
+        };
+
         const cakis = db.dairedeCakisanRez(daire.id, giris, cikis);
         if (cakis) {
           if (normAd(cakis.misafirAdi) === b.adNorm) {
-            plan.guncelle.push({ id: cakis.id, veri, etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + giris + "→" + cikis });
+            guncelle(cakis);
           } else {
             plan.atla.push({
               etiket: (daire.ad || daire.id) + " · " + b.ad,
@@ -539,15 +557,8 @@
           return;
         }
 
-        /* Aynı misafir + aynı giriş varsa güncelle */
-        const ayni = Object.values(db.durum.rezervasyonlar || {}).find((r) =>
-          r && r.daireId === daire.id && r.giris === giris && normAd(r.misafirAdi) === b.adNorm
-        );
-        if (ayni) {
-          plan.guncelle.push({ id: ayni.id, veri, etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + giris + "→" + cikis });
-        } else {
-          plan.ekle.push({ veri, etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + giris + "→" + cikis });
-        }
+        /* Aynı gün girişli kayıt çakışma olarak yakalanır; buraya yalnızca yeni kayıt düşer */
+        plan.ekle.push({ veri, etiket: (daire.ad || daire.id) + " · " + b.ad + " · " + giris + "→" + cikis });
       });
     });
 
@@ -561,8 +572,7 @@
 
   async function planUygula(plan) {
     if (window.APARTIM.yetki && !window.APARTIM.yetki.sahipMi()) {
-      window.APARTIM.toast?.("Excel ile toplu giriş yalnızca otel sahibine açıktır", "hata");
-      return;
+      throw new Error("Excel ile toplu giriş yalnızca otel sahibine açıktır");
     }
     const db = window.APARTIM.db;
     let ok = 0;
@@ -606,7 +616,9 @@
           tarihFiyatlari: v.tarihFiyatlari
         };
         /* Ödeme okunduysa yaz; okunamadıysa mevcut tahsilatlara dokunma */
-        if (v.odenenGunleri) payload.odenenGunleri = v.odenenGunleri;
+        if (v.odenenGunleri) {
+          payload.odenenGunleri = odemeleriBirlestir(db.durum.rezervasyonlar[item.id], v.odenenGunleri);
+        }
         await db.rezervasyonGuncelle(item.id, payload);
         ok++;
       } catch (e) {
@@ -750,5 +762,5 @@
   document.addEventListener("DOMContentLoaded", init);
 
   window.APARTIM = window.APARTIM || {};
-  window.APARTIM.excelImport = { dosyaSecildi, planOlustur, planUygula, modalAc, modalKapat };
+  window.APARTIM.excelImport = { planOlustur, planUygula };
 })();

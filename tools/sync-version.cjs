@@ -39,10 +39,6 @@ if (fs.existsSync(manifestPath)) {
 let sw = fs.readFileSync(swPath, "utf8");
 sw = sw.replace(/const CACHE_VERSION = "[^"]+";/, 'const CACHE_VERSION = "' + CACHE + '";');
 sw = sw.replace(/const ASSET_V = "[^"]+";/, 'const ASSET_V = "' + APP + '";');
-sw = sw.replace(
-  /\/\* Sürüm:.*\*\//,
-  "/* Sürüm: js/version.js APP ile senkron (2.99 → 3.0; minor 0–99) */"
-);
 fs.writeFileSync(swPath, sw, "utf8");
 
 console.log("Senkron OK — APP " + APP + ", cache " + CACHE);

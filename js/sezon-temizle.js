@@ -24,7 +24,6 @@
     if (window.APARTIM.gorunum?.sezonBasBit) {
       return window.APARTIM.gorunum.sezonBasBit(y);
     }
-    const pad = (n) => String(n).padStart(2, "0");
     return {
       bas: y + "-06-01",
       bit: y + "-09-30",
@@ -39,68 +38,6 @@
     return Object.values(db.durum.rezervasyonlar).filter((r) =>
       r && r.giris && r.cikis && r.giris < bitHaric && r.cikis > bas
     );
-  }
-
-  function sifreProviderVarMi() {
-    const user = window.APARTIM.fbAuth?.currentUser;
-    if (!user) return false;
-    return (user.providerData || []).some((p) => p.providerId === "password");
-  }
-
-  function googleProviderVarMi() {
-    const user = window.APARTIM.fbAuth?.currentUser;
-    if (!user) return false;
-    return (user.providerData || []).some((p) => p.providerId === "google.com");
-  }
-
-  async function sifreDogrula(sifre) {
-    if (!window.APARTIM.firebaseAktif || !window.APARTIM.fbAuth?.currentUser) {
-      /* Yerel mod: sezon yılını yazarak onay */
-      if (String(sifre).trim() !== String(yil())) {
-        throw new Error("Onay için sezon yılını (" + yil() + ") yazın.");
-      }
-      return true;
-    }
-
-    const user = window.APARTIM.fbAuth.currentUser;
-    if (!sifreProviderVarMi()) {
-      throw new Error("GOOGLE");
-    }
-    if (!sifre) throw new Error("Şifre gerekli.");
-
-    const email = user.email;
-    if (!email) throw new Error("Hesap e-postası bulunamadı.");
-    const cred = firebase.auth.EmailAuthProvider.credential(email, sifre);
-    try {
-      await user.reauthenticateWithCredential(cred);
-      return true;
-    } catch (err) {
-      const c = err && err.code ? err.code : "";
-      if (c === "auth/wrong-password" || c === "auth/invalid-credential") {
-        throw new Error("Şifre hatalı.");
-      }
-      if (c === "auth/too-many-requests") {
-        throw new Error("Çok fazla deneme. Bir süre sonra tekrar deneyin.");
-      }
-      throw new Error(err.message || "Doğrulama başarısız.");
-    }
-  }
-
-  async function googleDogrula() {
-    const auth = window.APARTIM.fbAuth;
-    const user = auth?.currentUser;
-    if (!user || !window.APARTIM.googleProvider) {
-      throw new Error("Google doğrulama kullanılamıyor.");
-    }
-    try {
-      await user.reauthenticateWithPopup(window.APARTIM.googleProvider);
-      return true;
-    } catch (err) {
-      if (err && err.code === "auth/popup-closed-by-user") {
-        throw new Error("Google doğrulama iptal edildi.");
-      }
-      throw new Error(err.message || "Google doğrulama başarısız.");
-    }
   }
 
   function adimGoster(adim) {
@@ -161,7 +98,7 @@
         inp.placeholder = String(y);
         inp.autocomplete = "off";
       }
-    } else if (sifreProviderVarMi()) {
+    } else if (window.APARTIM.kimlik.sifreVarMi()) {
       sifreWrap?.classList.remove("hidden");
       googleBtn?.classList.add("hidden");
       yerelNot?.classList.add("hidden");
@@ -175,7 +112,7 @@
       }
     } else {
       sifreWrap?.classList.add("hidden");
-      googleBtn?.classList.toggle("hidden", !googleProviderVarMi());
+      googleBtn?.classList.toggle("hidden", !window.APARTIM.kimlik.googleVarMi());
       yerelNot?.classList.add("hidden");
     }
 
@@ -246,6 +183,7 @@
         console.error("sezonTemizle", r.id, e);
       }
     }
+    window.APARTIM.robust.azalmaKabul();
     document.dispatchEvent(new CustomEvent("apartim:veri-degisti"));
     window.APARTIM.rezOzet?.tabloCizPlanla?.();
     modalKapat();
@@ -260,16 +198,16 @@
     if (btn) btn.disabled = true;
     try {
       const sifre = document.getElementById("sezon-temizle-sifre")?.value || "";
-      if (window.APARTIM.firebaseAktif && window.APARTIM.fbAuth?.currentUser && !sifreProviderVarMi()) {
-        await googleDogrula();
+      if (window.APARTIM.firebaseAktif && window.APARTIM.fbAuth?.currentUser && !window.APARTIM.kimlik.sifreVarMi()) {
+        await window.APARTIM.kimlik.googleDogrula();
       } else {
-        await sifreDogrula(sifre);
+        await window.APARTIM.kimlik.sifreDogrula(sifre, String(yil()));
       }
       geriSayimBaslat();
     } catch (err) {
       if (err.message === "GOOGLE") {
         try {
-          await googleDogrula();
+          await window.APARTIM.kimlik.googleDogrula();
           geriSayimBaslat();
         } catch (e2) {
           if (hataEl) hataEl.textContent = e2.message || "Doğrulama başarısız";
@@ -292,7 +230,7 @@
       const hataEl = document.getElementById("sezon-temizle-hata");
       if (hataEl) hataEl.textContent = "";
       try {
-        await googleDogrula();
+        await window.APARTIM.kimlik.googleDogrula();
         geriSayimBaslat();
       } catch (err) {
         if (hataEl) hataEl.textContent = err.message || "Doğrulama başarısız";

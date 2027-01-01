@@ -43,9 +43,10 @@
     let m = durum.ay + yon;
     if (m < 0) { m = 11; y--; }
     else if (m > 11) { m = 0; y++; }
+    /* yilSec eşzamanlı olarak ayı bugüne çeker; hedef ay ondan sonra yazılır */
+    window.APARTIM.gorunum?.yilSec?.(y);
     durum.yil = y;
     durum.ay = m;
-    window.APARTIM.gorunum?.yilSec?.(y);
     ayBaslikGuncelle();
     kartlariCiz();
   }
@@ -63,7 +64,7 @@
     return "dolu";
   }
 
-  function miniTakvimHtml(daireId, daire) {
+  function miniTakvimHtml(daireId) {
     const db = window.APARTIM.db;
     const y = durum.yil;
     const m = durum.ay;
@@ -150,7 +151,7 @@
             "</div>" +
           "</div>" +
           '<div class="daire-kart-sag" aria-hidden="true">' +
-            miniTakvimHtml(d.id, d) +
+            miniTakvimHtml(d.id) +
           "</div>" +
         "</div>" +
       "</article>"

@@ -612,12 +612,9 @@
       if (!adYaziliyor) daireListeRender();
     }
     if (e.detail?.sebep === "odeme-yontemleri" && modalOdemeYontem() && !modalOdemeYontem().classList.contains("hidden")) {
-      odemeYontemListeRender();
+      const aktif = document.activeElement;
+      const liste = document.getElementById("odeme-yontem-liste");
+      if (!(liste?.contains(aktif) && aktif.matches("input"))) odemeYontemListeRender();
     }
   });
-
-  window.APARTIM.ayarlar = {
-    kaynakAc, kaynakKapat, daireAc, daireKapat, dovizAc, dovizKapat,
-    odemeYontemAc, odemeYontemKapat
-  };
 })();

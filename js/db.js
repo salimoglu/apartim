@@ -62,6 +62,8 @@
   let fbIlkSenkronTimer = null;
   let fbIlkDaireler = false;
   let fbIlkRez = false;
+  /* Kaynak kataloğu buluttan gelmeden varsayılanlar yazılmaz; yoksa düzenlenmiş adlar ezilir */
+  let fbKaynaklarGeldi = false;
 
   function fbYuklemeDurumuGuncelle() {
     if (fbIlkDaireler && fbIlkRez) durum.yuklendi = true;
@@ -146,7 +148,7 @@
   }
 
   /**
-   * Geriye uyumlu okuma:
+   * Kayıt biçimi:
    * - Tek PB ise { tarih: tutar }
    * - Karışık PB ise { tarih: { tutar, pb } }
    * İç kullanım için tarihFiyatlariNorm tercih edin.
@@ -165,13 +167,6 @@
       out[k] = { tutar: norm[k].tutar, pb: norm[k].pb };
     });
     return out;
-  }
-
-  /** Kayıt için sıkıştır: tek PB → sayılar; karışık → nesneler */
-  function tarihFiyatlariKayitIcin(fiyatlar, varsayilanPb) {
-    const norm = tarihFiyatlariNorm(fiyatlar, varsayilanPb);
-    if (!norm) return null;
-    return tarihFiyatlariToObject(norm, varsayilanPb);
   }
 
   /** Tüm geceler aynı fiyat ve aynı para birimiyse true (tek fiyat modu) */
@@ -865,7 +860,7 @@
           if ((kayit.tutarTl || 0) > 0) yontemToplam[y].TL += kayit.tutarTl;
           if ((kayit.tutarUsd || 0) > 0) yontemToplam[y].USD += kayit.tutarUsd;
         } else {
-          yontemToplam[y][pb] += kayit.tutar;
+          yontemToplam[y][kayit.tutarBirim === "TL" ? "TL" : pb] += kayit.tutar;
         }
       });
     });
@@ -885,14 +880,24 @@
     );
     const tekKademe = kademeler.length <= 1 &&
       kademeler[0] && kademeler[0].basGece === 1 && kademeler[0].bitGece == null;
+    /* Tarihsiz kalan geceler de kendi para birimiyle yazılır; kayıt birimi değişince kaymaz */
+    const tumFiyatlar = tarihliFiyat ? Object.assign({}, tfNorm) : null;
+    if (tumFiyatlar) {
+      gecelik.forEach((g) => { tumFiyatlar[g.tarih] = { tutar: g.ucret, pb: g.pb }; });
+    }
+    /* Tek birimli konaklama kendi birimini korur (eski EUR kayıtlar TL sayılmasın) */
+    const gecePbleri = new Set(gecelik.map((g) => g.pb));
+    const kayitPb = gecePbleri.size === 1 ? gecelik[0].pb : (gece ? gosterimPb : defPb);
+    let ucret = gunluk || kademeler[0]?.ucret || 0;
+    if (tfNorm && !tarihliFiyat && gecelik.length) ucret = gecelik[0].ucret;
+    else if (kayitPb !== defPb) ucret = gecelik.find((g) => g.pb === kayitPb)?.ucret || ucret;
     return {
       toplamGece: gece,
       toplamTutar: toplam,
-      gecelik,
-      gosterimPb,
-      tarihFiyatlari: tarihliFiyat ? tarihFiyatlariKayitIcin(tfNorm, defPb) : null,
+      kayitPb,
+      tarihFiyatlari: tumFiyatlar ? tarihFiyatlariToObject(tumFiyatlar, defPb) : null,
       kademeler: !tarihliFiyat && !tekKademe ? kademeler : null,
-      gunlukUcret: gunluk || kademeler[0]?.ucret || 0
+      gunlukUcret: ucret
     };
   }
 
@@ -901,9 +906,9 @@
     const kayit = Object.assign({}, rez, {
       toplamGece: ozet.toplamGece,
       toplamTutar: ozet.toplamTutar,
-      gunlukUcret: ozet.gunlukUcret
+      gunlukUcret: ozet.gunlukUcret,
+      paraBirimi: ozet.kayitPb
     });
-    if (ozet.gosterimPb) kayit.paraBirimi = ozet.gosterimPb;
     if (ozet.tarihFiyatlari) {
       kayit.tarihFiyatlari = ozet.tarihFiyatlari;
       delete kayit.ucretKademeleri;
@@ -951,8 +956,8 @@
     return temel || "kaynak";
   }
 
+  /** Eksik varsayılanları belleğe koyar; kalıcı yazma yalnızca katalog geldikten sonra. */
   function musteriKaynaklariSeedEt() {
-    if (!yetkiYazabilirMi("kaynaklar")) return;
     let degisti = false;
     VARSAYILAN_MUSTERI_KAYNAKLARI.forEach((t) => {
       if (!durum.musteriKaynaklari[t.id]) {
@@ -972,7 +977,9 @@
         degisti = true;
       }
     });
-    if (degisti) {
+    const yazilabilir = (!window.APARTIM.firebaseAktif || fbKaynaklarGeldi) &&
+      yetkiYazabilirMi("kaynaklar");
+    if (degisti && yazilabilir) {
       Object.values(durum.musteriKaynaklari).forEach((k) =>
         kaydet("musteri-kaynaklari/" + k.id, k)
       );
@@ -1120,15 +1127,9 @@
   }
 
   function firebaseDinlemeyiKaldir() {
-    fbZamanlayiciIptal();
+    veriDinleyicileriniKopar();
     profilAvatarDinlemeyiKaldir();
     uyeDinlemeyiKaldir();
-    if (fbRef) {
-      FB_COCUK_YOLLAR.forEach((yol) => {
-        try { fbRef.child(yol).off(); } catch (e) {}
-      });
-      try { fbRef.off(); } catch (e) {}
-    }
     fbRef = null;
     profilRef = null;
     otelIdAktif = null;
@@ -1147,7 +1148,11 @@
     durum.rezervasyonlar = {};
     durum.temizlikKayit = {};
     durum.musteriKaynaklari = {};
+    durum.odemeYontemleri = {};
     durum.kasaHarcama = {};
+    durum.dovizKurlari = dovizKurlariNorm(null);
+    dovizKurlariSenkron();
+    fbKaynaklarGeldi = false;
     window.APARTIM.yetki?.sifirla?.();
     document.dispatchEvent(new CustomEvent("apartim:oturum-kapandi"));
   }
@@ -1343,6 +1348,7 @@
       }, dinleyiciHata);
       fbRef.child("musteri-kaynaklari").on("value", (snap) => {
         durum.musteriKaynaklari = snap.val() || {};
+        fbKaynaklarGeldi = true;
         musteriKaynaklariSeedEt();
         veriDegistiBildir("musteri-kaynaklari");
       }, dinleyiciHata);
@@ -1393,9 +1399,11 @@
   function uyeDinle(otelId, uid) {
     uyeDinlemeyiKaldir();
     uyeRef = window.APARTIM.fbDb.ref("apartim/oteller/" + otelId + "/uyeler/" + uid);
+    let durduruldu = false;
     uyeRef.on("value", (snap) => {
       const uye = snap.val();
       if (!uye) {
+        durduruldu = true;
         veriDinleyicileriniKopar();
         durum.rezervasyonlar = {};
         durum.kasaHarcama = {};
@@ -1406,18 +1414,20 @@
       const once = window.APARTIM.yetki?.ozet?.() || "";
       window.APARTIM.yetki?.uygula?.(uye, "otel");
       const sonra = window.APARTIM.yetki?.ozet?.() || "";
-      if (once && once !== sonra) {
+      if (durduruldu || (once && once !== sonra)) {
+        if (durduruldu) window.APARTIM.yetki?.kapiGoster?.("gizli");
+        durduruldu = false;
         veriDinleyicileriniKopar();
         veriDinleyicileriniBagla();
         document.dispatchEvent(new CustomEvent("apartim:otel-hazir", { detail: { otelId } }));
       }
-    });
+    }, dinleyiciHata);
   }
 
   async function otelAc(kullanici, otelId, nesil) {
-    if (nesil != null && nesil !== hazirNesil) return;
     const uid = kullanici.uid;
     const uyeSnap = await window.APARTIM.fbDb.ref("apartim/oteller/" + otelId + "/uyeler/" + uid).once("value");
+    if (nesil !== hazirNesil) return;
     const uye = uyeSnap.val();
     if (!uye || (uye.rol !== "sahip" && uye.rol !== "personel")) {
       window.APARTIM.yetki?.uygula?.(null, "otel");
@@ -1491,6 +1501,7 @@
     fbIlkSenkronBitti = false;
     fbIlkDaireler = false;
     fbIlkRez = false;
+    fbKaynaklarGeldi = false;
     durum.yuklendi = false;
     clearTimeout(fbIlkSenkronTimer);
     profilAvatarYukle(kullanici);
@@ -1965,8 +1976,9 @@
       temizlikGuncelleme: Date.now()
     };
     durum.daireler[id] = kayit;
+    const yazma = kaydet("daireler/" + id, kayit);
     daireSiralariniDuzelt();
-    return kaydet("daireler/" + id, kayit).then(() => kayit);
+    return yazma.then(() => kayit);
   }
   function daireSil(id) {
     yetkiYazmaKontrol("odaDuzenle");
@@ -1980,8 +1992,10 @@
       throw new Error("Bu odada " + kullanan.length + " rezervasyon var; silinemez.");
     }
     delete durum.daireler[id];
+    /* Önce sil: sıra yazmaları silinen odayı belleğe geri getirmesin */
+    const silme = sil("daireler/" + id);
     daireSiralariniDuzelt();
-    return sil("daireler/" + id);
+    return silme;
   }
 
   function rezervasyonlarListele(daireId) {
@@ -2476,21 +2490,14 @@
     geceSayisi,
     gunEkleISO,
     geceTarihleri,
-    tarihFiyatKaydiNorm,
     tarihFiyatlariNorm,
-    tarihFiyatlariToObject,
-    tarihFiyatlariKayitIcin,
     tarihFiyatlariTekMi,
-    ucretKademeleriNormalize,
-    ucretKademeleriToArray,
-    geceUcretiBul,
     rezervasyonGeceKaydi,
     rezervasyonGeceUcreti,
     rezervasyonTutarHesapla,
     rezervasyonToplamTutar,
     rezervasyonToplamGosterim,
     rezervasyonGosterimPb,
-    rezervasyonKurCift,
     rezervasyonOdenenToplam,
     rezervasyonOdenenToplamTl,
     rezervasyonToplamTl,
@@ -2512,7 +2519,6 @@
     odemeYontemiSil,
     odemeYontemIdBul,
     odemeYontemSelectDoldur,
-    rezervasyonOzeti,
     rezAyKesisimGelir,
     daireAylikOzet,
     tarihNormal,
@@ -2525,14 +2531,12 @@
     rezervasyonEkle,
     rezervasyonGuncelle,
     rezervasyonSil,
-    dairedeBuTariheRez,
     daireRezleriHam,
     daireGunDurumuListe,
     daireGunDurumu,
     dairedeCakisanRez,
     daireDurumuBugun,
     oturumuKapat,
-    otelIdGetir: () => otelIdAktif,
     kasaHarcamaListele,
     kasaHarcamaEkle,
     kasaHarcamaGuncelle,
@@ -2541,7 +2545,6 @@
     kasaHareketListele,
     dovizKurlariKaydet,
     musteriKaynaklariListele,
-    musteriKaynagiGetir,
     musteriKaynagiAd,
     musteriKaynagiSimge,
     musteriKaynagiGorunenAd,
@@ -2554,8 +2557,6 @@
     robustBulutHazir,
     robustBulutOku,
     robustBulutYaz,
-    VARSAYILAN_MUSTERI_KAYNAKLARI,
-    KATEGORI_SIMGELER,
-    SABIT_DAIRELER
+    KATEGORI_SIMGELER
   };
 })();
