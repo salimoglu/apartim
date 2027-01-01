@@ -12,10 +12,11 @@ Anlamlı değişiklik bitince:
 
 1. İlgili dosyaları **tek commit**'te topla (`ev.svg`, `para.js` gibi satır sonu gürültüsünü hariç tut).
 2. Sürümü artır: `node tools/bump-version.cjs` (minor 0–99; **2.99 → 3.0**).
-3. `git push origin preview` (deneme içeriğini güncelle).
-4. Kullanıcı açıkça **“canlıya al”** veya canlıdaki bir özelliği **geri al** deyince `git push origin main` (canlı + deneme birlikte yayınlanır).
-5. `powershell -File tools/wait-deploy.ps1` ile sürümü doğrula.
-6. “Canlıya al / geri al” yoksa `main`’e basma.
+3. `node tools/test.cjs` çalıştır; hata varsa yayınlama. Yeni hata düzeltmesine `tools/test/senaryolar.cjs` içinde senaryo ekle.
+4. `git push origin preview` (deneme içeriğini güncelle).
+5. Kullanıcı açıkça **“canlıya al”** veya canlıdaki bir özelliği **geri al** deyince `git push origin main` (canlı + deneme birlikte yayınlanır).
+6. `powershell -File tools/wait-deploy.ps1` ile sürümü doğrula.
+7. “Canlıya al / geri al” yoksa `main`’e basma.
 
 ## Deploy notları
 

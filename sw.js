@@ -2,8 +2,8 @@
    JS/CSS: stale-while-revalidate (hızlı yenileme + arka planda güncelleme)
    HTML navigate: network-first (kısa zaman aşımı → cache)
    Sürüm: js/version.js APP ile senkron (2.99 → 3.0; minor 0–99) */
-const CACHE_VERSION = "apartim-3-94";
-const ASSET_V = "3.94";
+const CACHE_VERSION = "apartim-3-95";
+const ASSET_V = "3.95";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -34,6 +34,7 @@ const CORE_ASSETS = [
   "./js/ayarlar.js?v=" + ASSET_V,
   "./js/kasa.js?v=" + ASSET_V,
   "./js/personel.js?v=" + ASSET_V,
+  "./js/kontrol.js?v=" + ASSET_V,
   "./js/app.js?v=" + ASSET_V,
   "./icons/icon-180.png",
   "./icons/icon-192.png",

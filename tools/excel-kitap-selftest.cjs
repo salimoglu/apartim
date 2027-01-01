@@ -2,10 +2,7 @@
 /* Çok sayfalı xlsx: sayfa adları, birleşik hücre ve Rezervasyon başlığı */
 "use strict";
 
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { execFileSync } = require("child_process");
+const zlib = require("zlib");
 const kitap = require("../js/excel-kitap.js");
 
 const k = kitap.yeni();
@@ -39,40 +36,44 @@ sayfa("Rapor", [{ hucreler: [h("APARTIM — Rapor", banner, 2)] }]);
 sayfa("Kasa", [{ hucreler: [h("APARTIM — Kasa", banner, 2)] }]);
 
 const bytes = kitap.uint8(k);
-const dosya = path.join(os.tmpdir(), "apartim-excel-selftest.xlsx");
-fs.writeFileSync(dosya, bytes);
 
-const py = `
-import zipfile, sys
-z = zipfile.ZipFile(sys.argv[1])
-names = z.namelist()
-need = [
-  "[Content_Types].xml",
-  "xl/workbook.xml",
-  "xl/styles.xml",
-  "xl/worksheets/sheet1.xml",
-  "xl/worksheets/sheet2.xml",
-  "xl/worksheets/sheet3.xml",
-  "xl/worksheets/sheet4.xml",
-]
-missing = [n for n in need if n not in names]
-if missing:
-  raise SystemExit("eksik: " + ",".join(missing))
-wb = z.read("xl/workbook.xml").decode("utf-8")
-for ad in ["Rezervasyon", "Tahsilat", "Rapor", "Kasa"]:
-  if 'name="%s"' % ad not in wb:
-    raise SystemExit("sayfa yok: " + ad)
-s1 = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
-for metin in ["Tarih", "1. Oda", "G", "Kt", "Fyt", "Ödn", "Ad", "Not", "01.06.2026 PZT"]:
-  if metin not in s1:
-    raise SystemExit("hucre yok: " + metin)
-if 'mergeCell ref="A3:A4"' not in s1 or 'mergeCell ref="B3:G3"' not in s1:
-  raise SystemExit("birlesim yok")
-if "<tabColor" not in s1:
-  raise SystemExit("sekme rengi yok")
-if 'ySplit="4"' not in s1 or 'xSplit="1"' not in s1 or 'state="frozen"' not in s1:
-  raise SystemExit("dondurulmus baslik yok")
-print("ok", len(names), "parca")
-`;
-execFileSync("python3", ["-c", py, dosya], { stdio: "inherit" });
-console.log("yazildi", dosya, bytes.length, "bayt");
+/** Zip'i merkezi dizinden okur (dış araç gerekmez) */
+function zipOku(ham) {
+  const buf = Buffer.from(ham);
+  const son = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  if (son < 0) throw new Error("zip sonu yok");
+  const out = {};
+  let p = buf.readUInt32LE(son + 16);
+  for (let i = buf.readUInt16LE(son + 10); i > 0; i--) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error("zip dizini bozuk");
+    const yontem = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
+    const boy = buf.readUInt32LE(p + 20);
+    const adBoy = buf.readUInt16LE(p + 28);
+    const ad = buf.toString("utf8", p + 46, p + 46 + adBoy);
+    const yerel = buf.readUInt32LE(p + 42);
+    const bas = yerel + 30 + buf.readUInt16LE(yerel + 26) + buf.readUInt16LE(yerel + 28);
+    const parca = buf.subarray(bas, bas + boy);
+    const veri = yontem === 8 ? zlib.inflateRawSync(parca) : parca;
+    if (zlib.crc32(veri) !== crc) throw new Error("crc yanlış: " + ad);
+    out[ad] = veri.toString("utf8");
+    p += 46 + adBoy + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+  }
+  return out;
+}
+
+function gerekli(kosul, mesaj) { if (!kosul) throw new Error(mesaj); }
+
+const z = zipOku(bytes);
+["[Content_Types].xml", "xl/workbook.xml", "xl/styles.xml", "xl/worksheets/sheet1.xml",
+  "xl/worksheets/sheet2.xml", "xl/worksheets/sheet3.xml", "xl/worksheets/sheet4.xml"]
+  .forEach((ad) => gerekli(z[ad], "eksik: " + ad));
+["Rezervasyon", "Tahsilat", "Rapor", "Kasa"]
+  .forEach((ad) => gerekli(z["xl/workbook.xml"].includes('name="' + ad + '"'), "sayfa yok: " + ad));
+const s1 = z["xl/worksheets/sheet1.xml"];
+["Tarih", "1. Oda", "G", "Kt", "Fyt", "Ödn", "Ad", "Not", "01.06.2026 PZT"]
+  .forEach((metin) => gerekli(s1.includes(metin), "hücre yok: " + metin));
+gerekli(s1.includes('mergeCell ref="A3:A4"') && s1.includes('mergeCell ref="B3:G3"'), "birleşim yok");
+gerekli(s1.includes("<tabColor"), "sekme rengi yok");
+gerekli(s1.includes('ySplit="4"') && s1.includes('xSplit="1"') && s1.includes('state="frozen"'), "dondurulmuş başlık yok");
+console.log("Excel self-test OK", Object.keys(z).length, "parça");

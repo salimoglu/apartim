@@ -147,6 +147,7 @@
       ["ayar-odeme-yontemleri", () => yazabilir("odemeKalemleri")],
       ["ayar-doviz", () => yazabilir("doviz")],
       ["ayar-robust", () => sahipMi()],
+      ["ayar-kontrol", () => sahipMi()],
       ["ayar-personel", () => model === "otel" && sahip]
     ];
     ayar.forEach((cift) => {

@@ -228,7 +228,8 @@
     const out = {};
     Object.keys(obj).forEach((key) => {
       const r = obj[key];
-      if (r && typeof r === "object") {
+      /* Alan alan yazmada, o sırada silinen kayıttan artık parça kalabilir; gösterme */
+      if (r && typeof r === "object" && r.giris && r.cikis && r.daireId) {
         const kayit = Object.assign({}, r, { id: r.id || key });
         if (!kayit.paraBirimi) kayit.paraBirimi = "TL";
         delete kayit.kalanGunleri;
@@ -1637,6 +1638,52 @@
   }
   function sil(yol) { return kaydet(yol, null); }
 
+  /* Birbirine bağlı alanlar: biri değişince hepsi birlikte yazılır */
+  const REZ_FIYAT_GRUBU = [
+    "giris", "cikis", "gunlukUcret", "paraBirimi", "tarihFiyatlari", "ucretKademeleri",
+    "kurUsd", "kurEur", "toplamGece", "toplamTutar"
+  ];
+
+  /** Anahtar sırasından bağımsız karşılaştırma metni */
+  function kararliMetin(v) {
+    if (v == null) return "null";
+    if (typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(kararliMetin).join(",") + "]";
+    return "{" + Object.keys(v).filter((k) => v[k] != null).sort()
+      .map((k) => JSON.stringify(k) + ":" + kararliMetin(v[k])).join(",") + "}";
+  }
+
+  /** Yalnızca değişen alanlar; tahsilatlar gün gün. Başka cihazın aynı anda yazdığı alan ezilmez. */
+  function rezervasyonFark(once, sonra) {
+    const yama = {};
+    const anahtarlar = new Set(Object.keys(once).concat(Object.keys(sonra)));
+    anahtarlar.delete("odenenGunleri");
+    anahtarlar.forEach((k) => {
+      if (kararliMetin(once[k]) !== kararliMetin(sonra[k])) yama[k] = sonra[k] ?? null;
+    });
+    if (REZ_FIYAT_GRUBU.some((k) => k in yama)) {
+      REZ_FIYAT_GRUBU.forEach((k) => { yama[k] = sonra[k] ?? null; });
+    }
+    const eski = odenenGunleriTemizle(once) || {};
+    const yeni = odenenGunleriTemizle(sonra) || {};
+    new Set(Object.keys(eski).concat(Object.keys(yeni))).forEach((t) => {
+      if (kararliMetin(eski[t]) !== kararliMetin(yeni[t])) yama["odenenGunleri/" + t] = yeni[t] || null;
+    });
+    return yama;
+  }
+
+  function rezervasyonYaz(id, once, sonra) {
+    const yol = "rezervasyonlar/" + id;
+    if (!window.APARTIM.firebaseAktif || !fbRef) return kaydet(yol, sonra);
+    const yama = rezervasyonFark(once, sonra);
+    if (!Object.keys(yama).length) return Promise.resolve();
+    return fbRef.child(yol).update(nesneTemizle(yama)).catch((err) => {
+      console.warn("Firebase yazma hatası:", yol, err);
+      window.APARTIM.toast("Sunucuya kaydedilemedi", "hata");
+      throw err;
+    });
+  }
+
   function tipKovasi(tip) {
     if (tip === "daireler") return durum.daireler;
     if (tip === "rezervasyonlar") return durum.rezervasyonlar;
@@ -2290,10 +2337,18 @@
     if (cakis) {
       throw new Error("Bu tarih aralığı " + cakis.misafirAdi + " ile çakışıyor (" + cakis.giris + " → " + cakis.cikis + ")");
     }
-    yeni.toplamGece = geceSayisi(yeni.giris, yeni.cikis);
-    const hazir = rezervasyonKayitHazirla(yeni);
+    let hazir;
+    if (yalnizcaTahsilat(partial)) {
+      /* Tahsilat kaydı fiyat alanlarına dokunmaz */
+      hazir = yeni;
+      const og = odenenGunleriTemizle(hazir);
+      if (og) hazir.odenenGunleri = og;
+      else delete hazir.odenenGunleri;
+    } else {
+      hazir = rezervasyonKayitHazirla(yeni);
+    }
     durum.rezervasyonlar[id] = hazir;
-    return kaydet("rezervasyonlar/" + id, hazir).then(() => hazir);
+    return rezervasyonYaz(id, mevcut, hazir).then(() => hazir);
   }
   function rezervasyonSil(id) {
     yetkiYazmaKontrol("rezervasyonYaz");

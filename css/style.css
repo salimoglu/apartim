@@ -6133,7 +6133,8 @@ html.yetki-bekleniyor .content {
 }
 html.yetki-otel:not(.yetki-sahip) #rez-ozet-excel-import,
 html.yetki-otel:not(.yetki-sahip) #rez-ozet-sezon-temizle,
-html.yetki-otel:not(.yetki-sahip) #ayar-robust {
+html.yetki-otel:not(.yetki-sahip) #ayar-robust,
+html.yetki-otel:not(.yetki-sahip) #ayar-kontrol {
   display: none !important;
 }
 html.yetki-otel:not(.yetki-yaz-rezervasyonYaz) #rez-yeni-btn,

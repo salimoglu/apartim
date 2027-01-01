@@ -60,28 +60,35 @@
     return Number(daire?.gunlukUcret) || 1000;
   }
 
+  /* Düzenlenen eski kayıtta EUR varsa düğmeler EUR'yu da tanır; yeni kayıtta yalnızca TL / USD */
+  let eurKayit = false;
+  /* Form açıldığındaki değerler; kaydederken yalnızca kullanıcının değiştirdiği gönderilir */
+  let acilisVeri = null;
+
   function seciliParaBirimi() {
-    const para = window.APARTIM.para;
-    const ham = ay().paraBirimi?.dataset?.pb || ay().paraBirimi?.value;
-    if (para?.paraBirimiSecimNorm) return para.paraBirimiSecimNorm(ham);
-    const p = para?.paraBirimiNorm(ham) || "TL";
-    return p === "USD" ? "USD" : "TL";
+    return pbSecimNorm(ay().paraBirimi?.dataset?.pb);
   }
 
   function paraSimge(pb) {
     return window.APARTIM.para?.simge(pb || seciliParaBirimi()) || "₺";
   }
 
-  function pbNormTlUsd(secili) {
-    let s = window.APARTIM.para?.paraBirimiNorm(secili) || "TL";
+  function pbSecimNorm(secili) {
+    const s = window.APARTIM.para?.paraBirimiNorm(secili) || "TL";
+    if (s === "EUR" && eurKayit) return "EUR";
     return s === "USD" ? "USD" : "TL";
+  }
+
+  function pbSonraki(pb) {
+    const sira = eurKayit ? ["TL", "USD", "EUR"] : ["TL", "USD"];
+    return sira[(sira.indexOf(pbSecimNorm(pb)) + 1) % sira.length];
   }
 
   /** Ana fiyat satırı ₺/$ düğmesi (eski select yerine) */
   function paraBirimiAyarla(pb) {
     const btn = ay().paraBirimi;
     if (!btn) return;
-    const sonraki = pbNormTlUsd(pb);
+    const sonraki = pbSecimNorm(pb);
     btn.dataset.pb = sonraki;
     btn.textContent = window.APARTIM.para?.simge(sonraki) || (sonraki === "USD" ? "$" : "₺");
     btn.setAttribute(
@@ -91,7 +98,7 @@
   }
 
   function pbToggleHtml(secili, ariaEtiket) {
-    const pb = pbNormTlUsd(secili);
+    const pb = pbSecimNorm(secili);
     const simge = window.APARTIM.para?.simge(pb) || (pb === "USD" ? "$" : "₺");
     return (
       '<button type="button" class="rez-tarih-pb-toggle" data-pb="' + pb +
@@ -102,7 +109,7 @@
 
   function pbToggleDegistir(btn) {
     if (!btn) return;
-    const sonraki = pbNormTlUsd(btn.dataset.pb) === "USD" ? "TL" : "USD";
+    const sonraki = pbSonraki(btn.dataset.pb);
     btn.dataset.pb = sonraki;
     btn.textContent = window.APARTIM.para?.simge(sonraki) || (sonraki === "USD" ? "$" : "₺");
     const aria = btn.getAttribute("aria-label") || "";
@@ -150,7 +157,7 @@
     const pbs = Object.keys(tf).map((t) => geceFiyatOku(tf[t], 0, defPb).pb);
     if (!pbs.length) return defPb;
     const uniq = [...new Set(pbs)];
-    if (uniq.length === 1) return uniq[0] === "EUR" ? "TL" : uniq[0];
+    if (uniq.length === 1) return uniq[0];
     if (uniq.includes("USD")) return "USD";
     return "TL";
   }
@@ -278,7 +285,7 @@
           const pbBtn = satir.querySelector(".rez-tarih-pb-toggle");
           out[t] = {
             tutar: Number(inp?.value) || u,
-            pb: pbNormTlUsd(pbBtn?.dataset.pb || pb)
+            pb: pbSecimNorm(pbBtn?.dataset.pb || pb)
           };
         });
       }
@@ -720,12 +727,13 @@
     return parcalar.join(" · ");
   }
 
+  /** Düzenlenen kayıt kendi kurunu korur; yeni kayıt güncel kuru alır */
   function formKurCift() {
     const k = window.APARTIM.para?.kurlariGetir?.() || {};
-    return {
-      USD: Number(k.USD) > 0 ? Number(k.USD) : undefined,
-      EUR: Number(k.EUR) > 0 ? Number(k.EUR) : undefined
-    };
+    const rez = rezBul(mevcutRezId);
+    const sec = (kayitli, canli) =>
+      Number(kayitli) > 0 ? Number(kayitli) : (Number(canli) > 0 ? Number(canli) : undefined);
+    return { USD: sec(rez?.kurUsd, k.USD), EUR: sec(rez?.kurEur, k.EUR) };
   }
 
   function toplamHesapla() {
@@ -813,6 +821,8 @@
     try {
       secimler = secimler || {};
       mevcutRezId = null;
+      eurKayit = false;
+      acilisVeri = null;
       mevcutDaireId = secimler.daireId || window.APARTIM.daire?.aktifId() || null;
       if (!mevcutDaireId) {
         window.APARTIM.toast("Önce bir daire seçin", "uyari");
@@ -852,6 +862,63 @@
     }
   }
 
+  function eurIceriyorMu(rez) {
+    const db = window.APARTIM.db;
+    if (window.APARTIM.para?.rezParaBirimi(rez) === "EUR") return true;
+    const gece = db.geceSayisi(rez.giris, rez.cikis);
+    for (let i = 1; i <= gece; i++) {
+      if (db.rezervasyonGeceKaydi(rez, i).pb === "EUR") return true;
+    }
+    return false;
+  }
+
+  const FIYAT_ALANLARI = ["giris", "cikis", "gunlukUcret", "paraBirimi", "tarihFiyatlari"];
+
+  /** Formdaki değerlerden kayıt alanları */
+  function formVeriOku() {
+    const e = ay();
+    const giris = e.giris?.value || "";
+    const cikis = e.cikis?.value || "";
+    const tfHam = tarihFiyatlariOku();
+    const ucretTek = Number(e.ucret?.value) || varsayilanUcret() || 1000;
+    const ilkGece = geceFiyatOku(Object.values(tfHam)[0], ucretTek, seciliParaBirimi());
+    const tf = tekFiyatKayitMi(tfHam, giris, cikis, ucretTek) ? null : tfHam;
+    const gPb = fiyatModu === "ayri" ? formGosterimPb(tfHam) : seciliParaBirimi();
+    const pbs = tf
+      ? Object.keys(tf).map((t) => geceFiyatOku(tf[t], 0, gPb).pb).concat(gPb)
+      : [gPb];
+    const kur = formKurCift();
+    return {
+      daireId: mevcutDaireId,
+      kaynakId: e.kaynak?.value || "",
+      misafirAdi: (e.misafir?.value || "").trim(),
+      telefon: (e.telefon?.value || "").trim(),
+      giris,
+      cikis,
+      gunlukUcret: fiyatModu === "tek" ? ucretTek : ilkGece.tutar,
+      paraBirimi: gPb,
+      notlar: (e.notlar?.value || "").trim(),
+      tarihFiyatlari: tf,
+      ucretKademeleri: null,
+      kurUsd: pbs.includes("USD") ? kur.USD : null,
+      kurEur: pbs.includes("EUR") ? kur.EUR : null
+    };
+  }
+
+  /** Açılıştan beri değişen alanlar; tarih / fiyat alanları birlikte gider */
+  function degisenAlanlar(once, simdi) {
+    if (!once) return simdi;
+    const farkli = (k) => JSON.stringify(once[k] ?? null) !== JSON.stringify(simdi[k] ?? null);
+    const out = {};
+    ["kaynakId", "misafirAdi", "telefon", "notlar"].forEach((k) => {
+      if (farkli(k)) out[k] = simdi[k];
+    });
+    if (FIYAT_ALANLARI.some(farkli)) {
+      FIYAT_ALANLARI.concat("ucretKademeleri", "kurUsd", "kurEur").forEach((k) => { out[k] = simdi[k]; });
+    }
+    return out;
+  }
+
   function duzenle(rezId) {
     try {
       let rez = rezBul(rezId);
@@ -874,9 +941,8 @@
       alanYaz(e.telefon, rez.telefon || "");
       alanYaz(e.giris, rez.giris);
       alanYaz(e.cikis, rez.cikis);
-      const pb = window.APARTIM.para?.paraBirimiSecimNorm?.(rez.paraBirimi) ||
-        (window.APARTIM.para?.rezParaBirimi(rez) === "USD" ? "USD" : "TL");
-      paraBirimiAyarla(pb);
+      eurKayit = eurIceriyorMu(rez);
+      paraBirimiAyarla(window.APARTIM.para?.rezParaBirimi(rez));
       ucretEtiketGuncelle();
       fiyatFormYukle(rez);
       alanYaz(e.notlar, rez.notlar || "");
@@ -884,6 +950,7 @@
       uyariGoster("");
       toplamHesapla();
       tarihAralikFormSenkron();
+      acilisVeri = formVeriOku();
       window.APARTIM.rezOzet?.konumKoru?.(rez.giris);
       modalAc();
     } catch (err) {
@@ -924,56 +991,20 @@
         return;
       }
 
-      const misafir = (e.misafir?.value || "").trim();
-      const giris = e.giris?.value || "";
-      const cikis = e.cikis?.value || "";
-      const tfHam = tarihFiyatlariOku();
-      const ucretTek = Number(e.ucret?.value) || varsayilanUcret() || 1000;
-      const ilkGece = geceFiyatOku(
-        Object.values(tfHam)[0],
-        ucretTek,
-        seciliParaBirimi()
-      );
-      const ucretDeger = fiyatModu === "tek" ? ucretTek : ilkGece.tutar;
-      const tekKayit = tekFiyatKayitMi(tfHam, giris, cikis, ucretTek);
-      const gPb = fiyatModu === "ayri" ? formGosterimPb(tfHam) : seciliParaBirimi();
-      const kur = formKurCift();
+      const veri = formVeriOku();
+      const { giris, cikis } = veri;
 
-      if (!misafir) { kaydetHata("Misafir adı zorunlu."); return; }
+      if (!veri.misafirAdi) { kaydetHata("Misafir adı zorunlu."); return; }
       if (!giris || !cikis) { kaydetHata("Tarihler zorunlu."); return; }
       if (cikis <= giris) { kaydetHata("Çıkış tarihi girişten sonra olmalı."); return; }
-      if (fiyatModu === "tek" && ucretTek <= 0) { kaydetHata("Gecelik ücret 0'dan büyük olmalı."); return; }
+      if (fiyatModu === "tek" && veri.gunlukUcret <= 0) { kaydetHata("Gecelik ücret 0'dan büyük olmalı."); return; }
 
-      const tf = tekKayit ? null : tfHam;
-      const fiyatHata = tarihFiyatDogrula(tfHam || {});
+      const fiyatHata = tarihFiyatDogrula(tarihFiyatlariOku());
       if (fiyatHata) { kaydetHata(fiyatHata); return; }
 
-      kaynakSelectDoldur(e.kaynak?.value || null);
-      const kaynakId = e.kaynak?.value || "";
-      if (!kaynakId) { kaydetHata("Müşteri kaynağı seçin."); return; }
+      if (!veri.kaynakId) { kaydetHata("Müşteri kaynağı seçin."); return; }
 
       if (!mevcutDaireId) { kaydetHata("Daire seçilemedi. Modalı kapatıp tekrar deneyin."); return; }
-
-      const pbs = tf
-        ? Object.keys(tf).map((t) => geceFiyatOku(tf[t], 0, gPb).pb)
-        : [gPb];
-      const usdVar = pbs.includes("USD") || gPb === "USD";
-
-      const veri = {
-        daireId: mevcutDaireId,
-        kaynakId,
-        misafirAdi: misafir,
-        telefon: (e.telefon?.value || "").trim(),
-        giris,
-        cikis,
-        gunlukUcret: ucretDeger,
-        paraBirimi: gPb === "EUR" ? "TL" : gPb,
-        notlar: (e.notlar?.value || "").trim(),
-        tarihFiyatlari: tf,
-        ucretKademeleri: null,
-        kurUsd: usdVar ? kur.USD : null,
-        kurEur: null
-      };
 
       kaydediliyor = true;
       kaydetCalisiyor = true;
@@ -985,8 +1016,13 @@
       window.APARTIM.rezOzet?.konumKoru?.(giris);
 
       if (mevcutRezId) {
-        await window.APARTIM.db.rezervasyonGuncelle(mevcutRezId, veri);
-        window.APARTIM.toast("Rezervasyon güncellendi", "basari");
+        const degisen = degisenAlanlar(acilisVeri, veri);
+        if (Object.keys(degisen).length) {
+          await window.APARTIM.db.rezervasyonGuncelle(mevcutRezId, degisen);
+          window.APARTIM.toast("Rezervasyon güncellendi", "basari");
+        } else {
+          window.APARTIM.toast("Değişiklik yok", "bilgi");
+        }
       } else {
         await window.APARTIM.db.rezervasyonEkle(veri);
         window.APARTIM.toast("Rezervasyon kaydedildi", "basari");
